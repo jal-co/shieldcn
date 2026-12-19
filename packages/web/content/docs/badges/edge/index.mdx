@@ -1,0 +1,35 @@
+---
+title: Microsoft Edge Add-ons
+description: Badges for Microsoft Edge add-ons — version, users, rating.
+badge: "/edge/v/odfafepnkmbhccpbejgmiehpchacaeak.svg?variant=branded"
+---
+
+Display Microsoft Edge add-on stats from microsoftedge.microsoft.com.
+
+<BadgePreviewGroup>
+  <BadgePreviewCard src="/edge/v/odfafepnkmbhccpbejgmiehpchacaeak.svg?variant=branded" alt="edge version" description="Version (branded)" />
+  <BadgePreviewCard src="/edge/users/odfafepnkmbhccpbejgmiehpchacaeak.svg?variant=secondary" alt="edge users" description="Users" />
+  <BadgePreviewCard src="/edge/rating/odfafepnkmbhccpbejgmiehpchacaeak.svg?variant=outline" alt="edge rating" description="Rating" />
+</BadgePreviewGroup>
+
+## Available badges
+
+| Badge | Endpoint | Description |
+|-------|----------|-------------|
+| Version | `/edge/v/{crxId}` | Extension version |
+| Users | `/edge/users/{crxId}` | Active install count |
+| Rating | `/edge/rating/{crxId}` | Average rating |
+
+## Quick examples
+
+<CodeLine language="markdown" code='![version](https://shieldcn.dev/edge/v/odfafepnkmbhccpbejgmiehpchacaeak.svg)' />
+
+<CodeLine language="markdown" code='![users](https://shieldcn.dev/edge/users/odfafepnkmbhccpbejgmiehpchacaeak.svg?variant=branded)' />
+
+## Finding your add-on ID
+
+The CRX ID is the last part of the add-on URL: `https://microsoftedge.microsoft.com/addons/detail/{slug}/{crxId}`
+
+## Data source
+
+Uses the public Microsoft Edge Add-ons product details API (`getproductdetailsbycrxid`). No API key required. Cached 1 hour.

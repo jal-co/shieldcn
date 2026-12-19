@@ -161,6 +161,7 @@ import { getGitLabStars, getGitLabForks, getGitLabIssues, getGitLabPipeline, get
 import { getCondaVersion, getCondaDownloads, getCondaPlatform } from "./providers/conda"
 import { getChromeVersion, getChromeUsers, getChromeRating } from "./providers/chrome"
 import { getAMOVersion, getAMOUsers, getAMORating, getAMODownloads } from "./providers/amo"
+import { getEdgeVersion, getEdgeUsers, getEdgeRating } from "./providers/edge"
 import { getCoverallsCoverage } from "./providers/coveralls"
 import { getSonarQualityGate, getSonarBugs, getSonarVulnerabilities, getSonarCodeSmells, getSonarCoverage, getSonarDuplicatedLines, getSonarMaintainability, getSonarReliability, getSonarSecurity } from "./providers/sonar"
 import { getJsDelivrHits, getJsDelivrGHHits, getJsDelivrRank } from "./providers/jsdelivr"
@@ -1256,6 +1257,25 @@ async function fetchBadgeData(
       }
 
       return getAMOVersion(rest[0])
+    }
+
+    // /edge/{topic}/{crxId}
+    // e.g. /edge/v/odfafepnkmbhccpbejgmiehpchacaeak
+    case "edge": {
+      const rest = segments.slice(1)
+      if (rest.length === 0) return null
+
+      const edgeTopics = new Set(["v", "users", "rating"])
+      if (edgeTopics.has(rest[0]) && rest[1]) {
+        switch (rest[0]) {
+          case "v": return getEdgeVersion(rest[1])
+          case "users": return getEdgeUsers(rest[1])
+          case "rating": return getEdgeRating(rest[1])
+          default: return null
+        }
+      }
+
+      return getEdgeVersion(rest[0])
     }
 
     // /coveralls/{service}/{owner}/{repo}[/{branch}]
