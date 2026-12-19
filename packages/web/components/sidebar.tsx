@@ -122,6 +122,7 @@ const docsNav: NavGroup[] = [
     items: [
       { title: "Chrome Web Store", href: "/docs/badges/chrome" },
       { title: "Mozilla Add-ons", href: "/docs/badges/amo" },
+      { title: "Microsoft Edge Add-ons", href: "/docs/badges/edge" },
       { title: "Flathub", href: "/docs/badges/flathub" },
       { title: "F-Droid", href: "/docs/badges/fdroid" },
     ],
