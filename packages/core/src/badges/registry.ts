@@ -539,9 +539,9 @@ export const REGISTRY: BadgeProvider[] = [
     description: "Microsoft Edge Add-ons version, users, and rating.",
     defaultTopic: "v",
     topics: [
-      t("v", "Latest version", ["v", "odfafepnkmbhccpbejgmiehpchacaeak"]),
-      t("users", "User count", ["users", "odfafepnkmbhccpbejgmiehpchacaeak"]),
-      t("rating", "Average rating", ["rating", "odfafepnkmbhccpbejgmiehpchacaeak"]),
+      t("v", "Latest version", ["v", "lcgdmfjofmcblocogcabdpfidfbkblcd"]),
+      t("users", "User count", ["users", "lcgdmfjofmcblocogcabdpfidfbkblcd"]),
+      t("rating", "Average rating", ["rating", "lcgdmfjofmcblocogcabdpfidfbkblcd"]),
     ],
   },
   {

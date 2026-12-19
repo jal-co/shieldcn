@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { clearBackoff } from "../cache"
 import { getEdgeRating, getEdgeUsers, getEdgeVersion } from "./edge"
 
-const EXT_VALID = "odfafepnkmbhccpbejgmiehpchacaeak"
+const EXT_VALID = "lcgdmfjofmcblocogcabdpfidfbkblcd"
 const EXT_NO_COUNT = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const EXT_MISSING = "missingextensionid00000000000000"
 
@@ -43,9 +43,9 @@ beforeEach(() => {
   )
 })
 
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllGlobals()
-  clearBackoff()
+  await clearBackoff("edge")
 })
 
 describe("edge provider", () => {

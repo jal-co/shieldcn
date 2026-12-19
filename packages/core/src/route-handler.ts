@@ -1260,7 +1260,7 @@ async function fetchBadgeData(
     }
 
     // /edge/{topic}/{crxId}
-    // e.g. /edge/v/odfafepnkmbhccpbejgmiehpchacaeak
+    // e.g. /edge/v/lcgdmfjofmcblocogcabdpfidfbkblcd
     case "edge": {
       const rest = segments.slice(1)
       if (rest.length === 0) return null
@@ -1628,6 +1628,7 @@ function getDefaultLogoSlug(segments: string[]): { simpleIcon?: string; reactIco
   if (provider === "conda") return { simpleIcon: "anaconda" }
   if (provider === "chrome") return { simpleIcon: "googlechrome" }
   if (provider === "amo") return { simpleIcon: "firefox" }
+  if (provider === "edge") return { reactIcon: "FaEdge" }
   if (provider === "coveralls") return { simpleIcon: "coveralls" }
   if (provider === "sonar") return { simpleIcon: "sonarqube" }
   if (provider === "jsdelivr") return { simpleIcon: "jsdelivr" }

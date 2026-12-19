@@ -1,15 +1,15 @@
 ---
 title: Microsoft Edge Add-ons
 description: Badges for Microsoft Edge add-ons — version, users, rating.
-badge: "/edge/v/odfafepnkmbhccpbejgmiehpchacaeak.svg?variant=branded"
+badge: "/edge/v/lcgdmfjofmcblocogcabdpfidfbkblcd.svg?variant=branded"
 ---
 
 Display Microsoft Edge add-on stats from microsoftedge.microsoft.com.
 
 <BadgePreviewGroup>
-  <BadgePreviewCard src="/edge/v/odfafepnkmbhccpbejgmiehpchacaeak.svg?variant=branded" alt="edge version" description="Version (branded)" />
-  <BadgePreviewCard src="/edge/users/odfafepnkmbhccpbejgmiehpchacaeak.svg?variant=secondary" alt="edge users" description="Users" />
-  <BadgePreviewCard src="/edge/rating/odfafepnkmbhccpbejgmiehpchacaeak.svg?variant=outline" alt="edge rating" description="Rating" />
+  <BadgePreviewCard src="/edge/v/lcgdmfjofmcblocogcabdpfidfbkblcd.svg?variant=branded" alt="edge version" description="Version (branded)" />
+  <BadgePreviewCard src="/edge/users/lcgdmfjofmcblocogcabdpfidfbkblcd.svg?variant=secondary" alt="edge users" description="Users" />
+  <BadgePreviewCard src="/edge/rating/lcgdmfjofmcblocogcabdpfidfbkblcd.svg?variant=outline" alt="edge rating" description="Rating" />
 </BadgePreviewGroup>
 
 ## Available badges
@@ -20,11 +20,19 @@ Display Microsoft Edge add-on stats from microsoftedge.microsoft.com.
 | Users | `/edge/users/{crxId}` | Active install count |
 | Rating | `/edge/rating/{crxId}` | Average rating |
 
+<BadgeSandbox
+  endpoint="/edge/v/:crxId.svg"
+  pathParams={[
+    { name: "crxId", label: "CRX ID", placeholder: "lcgdmfjofmcblocogcabdpfidfbkblcd", required: true },
+  ]}
+  defaults={{ crxId: "lcgdmfjofmcblocogcabdpfidfbkblcd" }}
+/>
+
 ## Quick examples
 
-<CodeLine language="markdown" code='![version](https://shieldcn.dev/edge/v/odfafepnkmbhccpbejgmiehpchacaeak.svg)' />
+<CodeLine language="markdown" code='![version](https://shieldcn.dev/edge/v/lcgdmfjofmcblocogcabdpfidfbkblcd.svg)' />
 
-<CodeLine language="markdown" code='![users](https://shieldcn.dev/edge/users/odfafepnkmbhccpbejgmiehpchacaeak.svg?variant=branded)' />
+<CodeLine language="markdown" code='![users](https://shieldcn.dev/edge/users/lcgdmfjofmcblocogcabdpfidfbkblcd.svg?variant=branded)' />
 
 ## Finding your add-on ID
 
