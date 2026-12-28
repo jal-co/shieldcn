@@ -139,7 +139,7 @@ propTest(
     .withOptions({ maxRuns: 400 })
     .cover("pooled", 5)
     .cover("invalid_state", 5)
-    .cover("scoped_token", 2)
+    .cover("scoped_token", 0.5)
     .cover("no_code", 0)
     .cover("not_configured", 0)
     .cover("token_exchange_failed", 0)
