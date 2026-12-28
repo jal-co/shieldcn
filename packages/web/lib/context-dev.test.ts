@@ -2,68 +2,94 @@
  * shieldcn
  * lib/context-dev.test.ts
  *
- * Pure-function tests for the Context.dev normalization + brand.md rendering.
- * Does not hit the live API.
+ * The mapping from a Context.dev brand to ours, and brand.md. Never calls the API.
  */
 
-import { describe, it, expect } from "vitest"
-import { normalizeBrand, brandProfileToMarkdown, type RawBrand } from "./context-dev"
+import { expect } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { brandProfileToMarkdown, normalizeBrand } from "./context-dev"
 
-const AIRBNB: RawBrand = {
-  domain: "airbnb.com",
-  title: "Airbnb",
-  description: "A global marketplace.",
-  slogan: "Belong Anywhere",
-  colors: [
-    { hex: "#fc3c5c", name: "Radical Red" },
-    { hex: "#fb5c74", name: "Ponceau" },
-  ],
-  logos: [
-    { url: "https://cdn/icon-light.png", mode: "light", type: "icon" },
-    { url: "https://cdn/wordmark-dark.png", mode: "dark", type: "logo" },
-    { url: "https://cdn/wordmark-light.png", mode: "light", type: "logo" },
-  ],
-  socials: [{ type: "x", url: "https://x.com/airbnb" }],
-  primary_language: "english",
-}
+const word = gen.constantFrom("Airbnb", "Belong Anywhere", "Radical Red", "x")
+const maybe = gen.option(word, { nil: undefined })
+const url = gen.int({ min: 0, max: 9 }).map((n) => `https://cdn.test/${n}.png`)
 
-describe("normalizeBrand", () => {
-  it("prefers a wordmark logo over an icon for the light/dark logo", () => {
-    const p = normalizeBrand(AIRBNB)
-    expect(p.lightLogoUrl).toBe("https://cdn/wordmark-light.png")
-    expect(p.darkLogoUrl).toBe("https://cdn/wordmark-dark.png")
-    expect(p.iconUrl).toBe("https://cdn/icon-light.png")
-  })
-
-  it("maps title, palette, and socials", () => {
-    const p = normalizeBrand(AIRBNB)
-    expect(p.title).toBe("Airbnb")
-    expect(p.colors.map((c) => c.hex)).toEqual(["#fc3c5c", "#fb5c74"])
-    expect(p.socials[0]).toEqual({ type: "x", url: "https://x.com/airbnb" })
-  })
-
-  it("falls back to the first logo when no mode matches", () => {
-    const p = normalizeBrand({ logos: [{ url: "https://cdn/only.png", type: "icon" }] })
-    expect(p.lightLogoUrl).toBe("https://cdn/only.png")
-    expect(p.darkLogoUrl).toBeUndefined()
-  })
-
-  it("drops colors/logos without required fields", () => {
-    const p = normalizeBrand({ colors: [{ name: "no hex" }], logos: [{ mode: "light" }] })
-    expect(p.colors).toEqual([])
-    expect(p.lightLogoUrl).toBeUndefined()
-  })
+const logo = gen.record({
+  url: gen.option(url, { nil: undefined }),
+  mode: gen.constantFrom(undefined, "light", "dark", "has_opaque_background"),
+  type: gen.constantFrom(undefined, "icon", "logo"),
+})
+const rawBrand = gen.record({
+  domain: maybe,
+  title: maybe,
+  description: maybe,
+  slogan: maybe,
+  colors: gen.array(gen.record({ hex: gen.constantFrom(undefined, "", "#fc3c5c", "#fb5c74"), name: maybe }), { maxLength: 4 }),
+  logos: gen.array(logo, { maxLength: 5 }),
+  socials: gen.array(gen.record({ type: maybe, url: gen.option(url, { nil: undefined }) }), { maxLength: 3 }),
+  primary_language: maybe,
 })
 
-describe("brandProfileToMarkdown", () => {
-  it("renders a brand.md with palette, logos, and socials sections", () => {
-    const md = brandProfileToMarkdown(normalizeBrand(AIRBNB))
-    expect(md).toContain("# Airbnb")
-    expect(md).toContain("> Belong Anywhere")
-    expect(md).toContain("## Palette")
-    expect(md).toContain("`#fc3c5c` — Radical Red")
-    expect(md).toContain("**Light background:** https://cdn/wordmark-light.png")
-    expect(md).toContain("**Dark background:** https://cdn/wordmark-dark.png")
-    expect(md).toContain("**x:** https://x.com/airbnb")
-  })
-})
+propTest(
+  "text is kept, and entries missing a required field are dropped in order",
+  property(rawBrand, (raw) => {
+    const profile = normalizeBrand(raw)
+    expect(profile).toMatchObject({
+      domain: raw.domain,
+      title: raw.title,
+      description: raw.description,
+      slogan: raw.slogan,
+      primaryLanguage: raw.primary_language,
+    })
+    expect(profile.colors).toEqual(raw.colors.filter((c) => c.hex))
+    expect(profile.socials).toEqual(raw.socials.filter((s) => s.type && s.url))
+  }),
+)
+
+propTest(
+  "each mode gets its own wordmark when there is one, before an icon",
+  property(rawBrand, gen.constantFrom("light", "dark"), (raw, mode) => {
+    const usable = raw.logos.filter((l) => l.url && l.mode === mode)
+    const wordmarks = usable.filter((l) => l.type === "logo")
+    const best = (wordmarks[0] ?? usable[0])?.url
+    const profile = normalizeBrand(raw)
+    const chosen = mode === "light" ? profile.lightLogoUrl : profile.darkLogoUrl
+    if (best) expect(chosen).toBe(best)
+    expect(profile.iconUrl).toBe(raw.logos.find((l) => l.url && l.type === "icon")?.url)
+  }),
+)
+
+propTest(
+  "a logo is never offered for dark backgrounds when it was made only for light ones",
+  property(rawBrand, (raw) => {
+    const onlyLight = raw.logos.map((l) => ({ ...l, mode: "light" as const }))
+    expect(normalizeBrand({ ...raw, logos: onlyLight }).darkLogoUrl).toBeUndefined()
+  }),
+)
+
+propTest(
+  "a lone logo with a URL is used for light backgrounds whatever its kind",
+  property(logo, url, (only, src) => {
+    expect(normalizeBrand({ logos: [{ ...only, url: src }] }).lightLogoUrl).toBe(src)
+  }),
+)
+
+propTest(
+  "brand.md states every known fact and leaves no empty section",
+  property(rawBrand, (raw) => {
+    const profile = normalizeBrand(raw)
+    const md = brandProfileToMarkdown(profile)
+    expect(md.startsWith(`# ${profile.title ?? profile.domain ?? "Brand"}\n`)).toBe(true)
+    expect(md).toMatch(/[^\n]\n$/)
+
+    const lines = md.split("\n")
+    if (profile.slogan) expect(lines).toContain(`> ${profile.slogan}`)
+    if (profile.description) expect(lines).toContain(profile.description)
+    if (profile.lightLogoUrl) expect(lines).toContain(`- **Light background:** ${profile.lightLogoUrl}`)
+    if (profile.darkLogoUrl) expect(lines).toContain(`- **Dark background:** ${profile.darkLogoUrl}`)
+    for (const c of profile.colors) expect(lines).toContain(`- \`${c.hex}\`${c.name ? ` — ${c.name}` : ""}`)
+    for (const s of profile.socials) expect(lines).toContain(`- **${s.type}:** ${s.url}`)
+    expect(lines.includes("## Palette")).toBe(profile.colors.length > 0)
+    expect(lines.includes("## Socials")).toBe(profile.socials.length > 0)
+  }),
+)

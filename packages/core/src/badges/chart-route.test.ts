@@ -1,186 +1,112 @@
 /**
  * shieldcn
- * src/badges/chart-route.test
+ * badges/chart-route.test
  *
- * End-to-end: handleBadgeGET routes /chart/... through the star-history
- * provider and the chart renderer. GitHub is stubbed via global fetch.
+ * /chart/..., from the URL through GitHub's answers to the drawing. GitHub is
+ * replaced at fetch.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { handleBadgeGET } from "../route-handler"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { afterEach, expect, vi } from "vitest"
+import { escapeXml, get, getSvg, mode, pngSize, typedWord } from "../test-route"
 
-function ghStub() {
-  const weeks = [
-    { week: 1641686400, total: 25, days: [5, 5, 5, 5, 5, 0, 0] },
-    { week: 1641081600, total: 15, days: [3, 3, 3, 3, 3, 0, 0] },
-  ]
-  return vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input)
-    if (url.includes("/stargazers/history")) {
-      // Page 1 has data, later pages are empty.
-      const page = Number(new URL(url).searchParams.get("page") || "1")
-      const body = page === 1 ? weeks : []
-      return new Response(JSON.stringify(body), { status: 200 })
-    }
-    if (url.match(/\/repos\/[^/]+\/[^/]+$/)) {
-      return new Response(JSON.stringify({ stargazers_count: 40 }), { status: 200 })
-    }
-    return new Response("[]", { status: 200 })
-  })
-}
-
-/**
- * Stub the GitHub GraphQL API for commit-history charts: the first query asks
- * for `createdAt`, subsequent batched queries alias monthly
- * `contributionsCollection` windows (each gets a fixed count).
- */
-function commitStub(createdAt: string, perWindow = 5) {
-  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input)
-    if (url === "https://api.github.com/graphql" && init?.method === "POST") {
-      const query = JSON.parse(String(init.body)).query as string
-      if (query.includes("contributionsCollection")) {
-        const aliases = [...query.matchAll(/(w\d+):\s*contributionsCollection/g)].map((m) => m[1])
-        const user: Record<string, unknown> = {}
-        for (const a of aliases) user[a] = { totalCommitContributions: perWindow }
-        return new Response(JSON.stringify({ data: { user } }), { status: 200 })
-      }
-      return new Response(JSON.stringify({ data: { user: { createdAt } } }), { status: 200 })
-    }
-    return new Response("{}", { status: 200 })
-  })
-}
-
-describe("handleBadgeGET /chart", () => {
-  const realFetch = globalThis.fetch
-  beforeEach(() => { globalThis.fetch = ghStub() as unknown as typeof fetch })
-  afterEach(() => { globalThis.fetch = realFetch; vi.unstubAllEnvs() })
-
-  it("renders a full SVG for star-history charts", async () => {
-    const req = new Request("https://x.dev/chart/github/stars/vercel/next.js.svg?theme=blue")
-    const res = await handleBadgeGET(req, ["chart", "github", "stars", "vercel", "next.js.svg"])
-    expect(res.status).toBe(200)
-    expect(res.headers.get("Content-Type")).toBe("image/svg+xml")
-    const svg = await res.text()
-    expect(svg).toContain('width="800"')
-    expect(svg).toContain('height="400"')
-    expect(svg).toContain("vercel/next.js")
-    expect(svg).toContain("40 stars")
-    expect(svg).not.toContain("NaN")
-  })
-
-  it("returns cumulative star-history JSON", async () => {
-    const req = new Request("https://x.dev/chart/github/stars/vercel/next.js.json")
-    const res = await handleBadgeGET(req, ["chart", "github", "stars", "vercel", "next.js.json"])
-    expect(res.status).toBe(200)
-    const data = await res.json()
-    expect(data.total).toBe(40)
-    expect(data.points.map((point: { value: number }) => point.value)).toEqual([0, 15, 40])
-  })
-
-  it.each(["light", "dark"])("renders the stars alias in %s mode", async (mode) => {
-    const res = await handleBadgeGET(
-      new Request(`https://x.dev/chart/stars/jal-co/shieldcn.svg?mode=${mode}`),
-      ["chart", "stars", "jal-co", "shieldcn.svg"],
-    )
-    const svg = await res.text()
-    expect(res.status).toBe(200)
-    expect(svg).toContain("jal-co/shieldcn")
-    expect(svg).toContain("40 stars")
-    expect(svg).not.toContain("NaN")
-  })
-
-  it("renders star history as PNG", async () => {
-    vi.stubEnv("NODE_ENV", "production")
-    const res = await handleBadgeGET(
-      new Request("https://x.dev/chart/stars/jal-co/shieldcn.png"),
-      ["chart", "stars", "jal-co", "shieldcn.png"],
-    )
-    expect(res.status).toBe(200)
-    expect(res.headers.get("Content-Type")).toBe("image/png")
-    const bytes = Buffer.from(await res.arrayBuffer())
-    expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a")
-    expect(bytes.readUInt32BE(16)).toBe(800)
-    expect(bytes.readUInt32BE(20)).toBe(400)
-  })
-
-  it("returns an error instead of a retired image when history is unavailable", async () => {
-    globalThis.fetch = vi.fn(async () => new Response("{}", { status: 404 }))
-    const res = await handleBadgeGET(
-      new Request("https://x.dev/chart/stars/missing/no-history.json"),
-      ["chart", "stars", "missing", "no-history.json"],
-    )
-    expect(res.status).toBe(404)
-    expect((await res.json()).error).toContain("could not load stars")
-  })
-
-  it("shows a usage error for a malformed issues path", async () => {
-    const req = new Request("https://x.dev/chart/github/issues.svg")
-    const res = await handleBadgeGET(req, ["chart", "github", "issues.svg"])
-    const svg = await res.text()
-    expect(svg).toContain("usage:")
-  })
-
-  it("renders an inline JSON chart from ?values=", async () => {
-    const req = new Request("https://x.dev/chart/json.svg?values=10,25,40,30,60&title=Latency&label=ms")
-    const res = await handleBadgeGET(req, ["chart", "json.svg"])
-    expect(res.status).toBe(200)
-    const svg = await res.text()
-    expect(svg).toContain("Latency")
-    expect(svg).not.toContain("NaN")
-  })
-
-  it("returns inline JSON points for .json", async () => {
-    const req = new Request("https://x.dev/chart/json.json?values=5,10,15")
-    const res = await handleBadgeGET(req, ["chart", "json.json"])
-    const data = await res.json()
-    expect(data.points.map((p: { value: number }) => p.value)).toEqual([5, 10, 15])
-  })
-
-  it("renders a lifetime commit-history SVG for one user", async () => {
-    globalThis.fetch = commitStub("2024-01-01T00:00:00Z") as unknown as typeof fetch
-    const req = new Request("https://x.dev/chart/github/commits/torvalds.svg?theme=green")
-    const res = await handleBadgeGET(req, ["chart", "github", "commits", "torvalds.svg"])
-    expect(res.status).toBe(200)
-    expect(res.headers.get("Content-Type")).toBe("image/svg+xml")
-    const svg = await res.text()
-    expect(svg.startsWith("<svg")).toBe(true)
-    expect(svg).toContain("torvalds")
-    expect(svg).toContain("commits")
-    expect(svg).not.toContain("NaN")
-  })
-
-  it("returns a cumulative commit series for .json", async () => {
-    globalThis.fetch = commitStub("2024-01-01T00:00:00Z") as unknown as typeof fetch
-    const req = new Request("https://x.dev/chart/github/commits/octocat.json")
-    const res = await handleBadgeGET(req, ["chart", "github", "commits", "octocat.json"])
-    expect(res.status).toBe(200)
-    const data = await res.json()
-    expect(data.login).toBe("octocat")
-    expect(data.total).toBeGreaterThan(0)
-    expect(Array.isArray(data.points)).toBe(true)
-    // Cumulative: the last point is the grand total, the first is the birth (0).
-    expect(data.points[0].value).toBe(0)
-    expect(data.points[data.points.length - 1].value).toBe(data.total)
-  })
-
-  it("compares several users on one chart", async () => {
-    globalThis.fetch = commitStub("2024-06-01T00:00:00Z") as unknown as typeof fetch
-    const req = new Request("https://x.dev/chart/github/commits/torvalds,gaearon.svg")
-    const res = await handleBadgeGET(req, ["chart", "github", "commits", "torvalds,gaearon.svg"])
-    expect(res.status).toBe(200)
-    const svg = await res.text()
-    expect(svg).toContain("torvalds")
-    expect(svg).toContain("gaearon")
-  })
-
-  it("supports aligned mode", async () => {
-    globalThis.fetch = commitStub("2024-01-01T00:00:00Z") as unknown as typeof fetch
-    const req = new Request("https://x.dev/chart/github/commits/sindresorhus.svg?align=true")
-    const res = await handleBadgeGET(req, ["chart", "github", "commits", "sindresorhus.svg"])
-    expect(res.status).toBe(200)
-    const svg = await res.text()
-    expect(svg).toContain("aligned")
-    expect(svg).not.toContain("NaN")
-  })
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
+
+// Histories are cached by name, so each run charts a repository or user of its own.
+let run = 0
+
+function stubStars(totals: number[]) {
+  const weeks = totals.map((total, i) => ({ week: 1641081600 + i * 604800, total, days: [total, 0, 0, 0, 0, 0, 0] })).reverse()
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    const url = new URL(String(input))
+    if (url.pathname.endsWith("/stargazers/history")) return Response.json(url.searchParams.get("page") === "1" ? weeks : [])
+    return Response.json({ stargazers_count: totals.reduce((a, b) => a + b, 0) })
+  })
+}
+
+const totals = gen.array(gen.int({ min: 0, max: 30 }), { minLength: 1, maxLength: 20 })
+
+propTest("star history adds up, under either of its paths", property(totals, mode, gen.constantFrom("/chart/stars", "/chart/github/stars"), async (weekly, m, base) => {
+  stubStars(weekly)
+  const path = `${base}/acme/stars${run++}`
+  const total = weekly.reduce((a, b) => a + b, 0)
+  const json = await (await get(`${path}.json`)).json()
+  expect(json.total).toBe(total)
+  expect(json.points.map((p: { value: number }) => p.value)).toEqual([0, ...weekly.map((_, i) => weekly.slice(0, i + 1).reduce((a, b) => a + b, 0))])
+
+  const svg = await getSvg(`${path}.svg?mode=${m}`)
+  expect(svg).toContain(path.split("/").slice(-2).join("/"))
+  expect(svg).toContain(`${total} stars`)
+  expect(svg).toMatch(/width="800"[^>]*height="400"/)
+}).withOptions({ maxRuns: 40 }))
+
+propTest("a star chart can be a PNG", property(totals, async (weekly) => {
+  vi.stubEnv("NODE_ENV", "production")
+  stubStars(weekly)
+  expect(await pngSize(await get(`/chart/stars/acme/png${run++}.png`))).toEqual([800, 400])
+}).withOptions({ maxRuns: 3 }))
+
+propTest("a history that can't be loaded is an error, not a drawing of nothing", property(gen.constantFrom(404, 500), async (status) => {
+  vi.stubGlobal("fetch", async () => new Response("{}", { status }))
+  const res = await get(`/chart/stars/missing/none${run++}.json`)
+  expect(res.status).toBe(404)
+  expect((await res.json()).error).toContain("could not load stars")
+}))
+
+const numbers = gen.array(gen.oneOf(gen.int({ min: -1000, max: 1000 }), gen.int({ min: 0, max: 99 }).map((n) => n / 10)), { minLength: 1, maxLength: 20 })
+
+propTest("numbers in the URL are charted as given, and anything else is left out", property(numbers, typedWord, gen.constantFrom("", ",x", ",,", ", "), async (values, title, junk) => {
+  const query = new URLSearchParams({ values: values.join(",") + junk, title })
+  const { points } = await (await get(`/chart/json.json?${query}`)).json()
+  expect(points.map((p: { value: number }) => p.value)).toEqual(values.map((v) => v + 0))
+  expect(await getSvg(`/chart/json.svg?${query}`)).toContain(escapeXml(title))
+}))
+
+propTest("a path missing its subject explains itself", property(gen.constantFrom("/chart/github/issues", "/chart/npm", "/chart/json"), async (path) => {
+  expect(await getSvg(`${path}.svg`)).toContain("usage:")
+  expect((await get(`${path}.json`)).status).toBe(400)
+}))
+
+/** GitHub's GraphQL API, where every user has made `perMonth` commits a month since `createdAt`. */
+function stubCommits(createdAt: string, perMonth: number) {
+  let months = 0
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    expect([String(input), init?.method]).toEqual(["https://api.github.com/graphql", "POST"])
+    const { query } = JSON.parse(String(init!.body)) as { query: string }
+    const windows = [...query.matchAll(/(w\d+):\s*contributionsCollection/g)].map((match) => match[1])
+    if (windows.length === 0) return Response.json({ data: { user: { createdAt } } })
+    months += windows.length
+    return Response.json({ data: { user: Object.fromEntries(windows.map((w) => [w, { totalCommitContributions: perMonth }])) } })
+  })
+  return () => months
+}
+
+const since = gen.tuple(gen.int({ min: 2015, max: 2024 }), gen.int({ min: 1, max: 12 })).map(([y, m]) => `${y}-${String(m).padStart(2, "0")}-01T00:00:00Z`)
+
+propTest("commit history counts every month since the account began", property(since, gen.int({ min: 0, max: 50 }), async (createdAt, perMonth) => {
+  const months = stubCommits(createdAt, perMonth)
+  const login = `user${run++}`
+  const json = await (await get(`/chart/github/commits/${login}.json`)).json()
+  const values = json.points.map((p: { value: number }) => p.value)
+  expect(json.login).toBe(login)
+  expect(json.total).toBe(perMonth * months())
+  expect([values[0], values.at(-1)]).toEqual([0, json.total])
+  expect(values).toEqual([...values].sort((a, b) => a - b))
+}).withOptions({ maxRuns: 30 }))
+
+propTest("several people's commits share one chart", property(gen.int({ min: 1, max: 4 }), gen.bool(), async (people, align) => {
+  stubCommits("2024-01-01T00:00:00Z", 5)
+  const logins = Array.from({ length: people }, () => `user${run++}`)
+  const svg = await getSvg(`/chart/github/commits/${logins.join(",")}.svg?align=${align}`)
+  for (const login of logins) expect(svg).toContain(login)
+  if (people > 1) {
+    expect(svg).toContain(align ? "Commits since account creation" : "Commit history")
+  } else {
+    expect(svg).toContain("commits")
+    expect(svg.includes("aligned")).toBe(align)
+  }
+}).withOptions({ maxRuns: 15 }))

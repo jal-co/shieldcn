@@ -1,202 +1,74 @@
 /**
  * shieldcn
- * lib/badges/registry.test
+ * badges/registry.test
  *
- * Proves the registry is the source of truth and that validation enforces it.
- * Scoped (per rollout plan B) to npm, github, and the static badge provider.
+ * The registry says which badges exist and which variants each may use. The
+ * route, the validator and the builder's dropdown all have to agree with it.
  */
 
-import { describe, expect, it } from "vitest"
-import { ALL_VARIANTS, REGISTRY, allowedVariants, allowedVariantsForPath, resolveTopic } from "./registry"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { expect } from "vitest"
+import { ALL_VARIANTS, allowedVariants, allowedVariantsForPath, REGISTRY, resolveTopic } from "./registry"
 import { resolveVariant, validateBadgeRequest } from "./validate"
 
-describe("registry shape", () => {
-  it("every topic has a non-empty example", () => {
-    for (const provider of REGISTRY) {
-      for (const topic of provider.topics) {
-        expect(topic.example.length, `${provider.provider}/${topic.topic}`).toBeGreaterThan(0)
-      }
-    }
-  })
+const topics = REGISTRY.flatMap((provider) => provider.topics.map((topic) => ({ provider, topic })))
+const anyTopic = gen.constantFrom(...topics)
+const variant = gen.constantFrom<string | undefined>(...ALL_VARIANTS, undefined)
+const madeUp = gen.constantFrom("sparkly", "flat", "subtle", "")
+const everyTopic = { maxRuns: topics.length * 3 }
 
-  it("ALL_VARIANTS matches the documented 6 (no phantom variants)", () => {
-    expect([...ALL_VARIANTS]).toEqual([
-      "default",
-      "secondary",
-      "outline",
-      "ghost",
-      "destructive",
-      "branded",
-    ])
-  })
+propTest("each provider names a topic once, with a real example and real variants", property(gen.constantFrom(...REGISTRY), (provider) => {
+  const names = provider.topics.map((t) => t.topic)
+  expect(new Set(names).size).toBe(names.length)
+  for (const topic of provider.topics) {
+    expect(topic.example).not.toEqual([])
+    expect([...ALL_VARIANTS]).toEqual(expect.arrayContaining([...(topic.variants ?? [])]))
+  }
+}).withOptions({ maxRuns: REGISTRY.length * 3 }))
 
-  it("every declared variant is a real variant", () => {
-    for (const provider of REGISTRY) {
-      for (const topic of provider.topics) {
-        for (const v of topic.variants ?? []) {
-          expect(ALL_VARIANTS, `${provider.provider}/${topic.topic}`).toContain(v)
-        }
-      }
-    }
-  })
+propTest("a topic's example leads back to it", property(anyTopic, ({ provider, topic }) => {
+  if (!provider.freeform) expect(resolveTopic(provider.provider, topic.example)?.topic).toBe(topic.topic)
+}).withOptions(everyTopic))
 
-  it("topics within a provider are unique", () => {
-    for (const provider of REGISTRY) {
-      const keys = provider.topics.map((t) => t.topic)
-      expect(new Set(keys).size, provider.provider).toBe(keys.length)
-    }
-  })
+propTest("the route, the validator and the builder allow the same variants", property(anyTopic, variant, madeUp, ({ provider, topic }, v, bad) => {
+  const { provider: name } = provider
+  const resolved = resolveTopic(name, topic.example)!
+  const allowed: readonly string[] = allowedVariants(resolved)
+  const ok = v === undefined || allowed.includes(v)
 
-  it("every topic's example resolves back to that topic (no drift)", () => {
-    for (const provider of REGISTRY) {
-      if (provider.freeform) continue
-      for (const topic of provider.topics) {
-        const resolved = resolveTopic(provider.provider, topic.example)
-        expect(resolved?.topic, `${provider.provider}/${topic.topic} → ${topic.example.join("/")}`).toBe(topic.topic)
-      }
-    }
-  })
-})
+  const request = validateBadgeRequest(name, topic.example, v)
+  expect(request.ok).toBe(ok)
+  if (!ok) expect(request).toMatchObject({ code: "unsupported-variant", message: expect.stringContaining(`${name}/${resolved.topic}`) })
+  expect(resolveVariant(name, topic.example, v)).toBe(ok ? (v ?? "default") : "default")
+  expect(allowedVariantsForPath(`/${[name, ...topic.example].join("/")}.svg`)).toEqual(allowed)
 
-describe("resolveTopic", () => {
-  it("resolves a known npm topic", () => {
-    expect(resolveTopic("npm", ["v", "react"])?.topic).toBe("v")
-  })
+  expect(resolveVariant(name, topic.example, bad)).toBe("default")
+}).withOptions(everyTopic))
 
-  it("resolves a github topic from the /{topic}/{owner}/{repo} form", () => {
-    expect(resolveTopic("github", ["stars", "facebook", "react"])?.topic).toBe("stars")
-  })
+propTest("a provider the registry doesn't know isn't held back", property(gen.int({ min: 0, max: 999 }), variant, (n, v) => {
+  const provider = `not-a-provider-${n}`
+  expect(resolveTopic(provider, ["x"])).toBeNull()
+  expect(validateBadgeRequest(provider, ["x"], v).ok).toBe(true)
+  expect(resolveVariant(provider, ["x"], v)).toBe(v ?? "default")
+  expect(allowedVariantsForPath(`/${provider}/x.svg`)).toEqual(ALL_VARIANTS)
+}))
 
-  it("resolves a github topic from the /{owner}/{repo}/{topic} form", () => {
-    expect(resolveTopic("github", ["facebook", "react", "stars"])?.topic).toBe("stars")
-  })
+const name = gen.stringOf(gen.constantFrom(..."xyz"), { minLength: 1, maxLength: 6 })
+const githubTopic = gen.constantFrom("stars", "ci", "forks", "license")
 
-  it("wildcard provider matches any segments", () => {
-    expect(resolveTopic("badge", ["build-passing-green"])?.topic).toBe("*")
-  })
+propTest("a GitHub topic may come before or after the repository", property(githubTopic, name, name, (topic, owner, repo) => {
+  expect(resolveTopic("github", [topic, owner, repo])?.topic).toBe(topic)
+  expect(resolveTopic("github", [owner, repo, topic])?.topic).toBe(topic)
+  // A status badge says pass or fail with its color, so a brand can't take it.
+  expect(allowedVariantsForPath(`/github/${owner}/${repo}/${topic}.svg`).includes("branded")).toBe(topic !== "ci")
+}))
 
-  it("returns null for an unknown topic on a provider with no default", () => {
-    // reddit has no defaultTopic, so an unrecognized segment is a real error.
-    expect(resolveTopic("reddit", ["bogus"])).toBeNull()
-  })
-
-  it("falls back to defaultTopic when no topic segment is present", () => {
-    // npm treats a bare segment as a package name → default "v" (legacy behavior).
-    expect(resolveTopic("npm", ["react"])?.topic).toBe("v")
-  })
-
-  it("returns null for an unregistered provider", () => {
-    expect(resolveTopic("not-a-real-provider", ["123"])).toBeNull()
-  })
-})
-
-describe("validateBadgeRequest", () => {
-  it("passes a valid npm version + default variant", () => {
-    expect(validateBadgeRequest("npm", ["v", "react"], undefined).ok).toBe(true)
-  })
-
-  it("passes a valid npm version + outline variant", () => {
-    expect(validateBadgeRequest("npm", ["v", "react"], "outline").ok).toBe(true)
-  })
-
-  it("defers (ok) on an unknown topic — data layer handles not-found", () => {
-    // Non-breaking: unknown topics are not rejected here; fetchBadgeData
-    // returns a graceful "not found" badge instead.
-    expect(validateBadgeRequest("reddit", ["bogus"], undefined).ok).toBe(true)
-  })
-
-  it("does not enforce variants on an unknown topic", () => {
-    // Topic unknown → no variant policy → allow anything.
-    expect(validateBadgeRequest("reddit", ["bogus"], "branded").ok).toBe(true)
-  })
-
-  it("rejects an unknown variant string", () => {
-    const r = validateBadgeRequest("npm", ["v", "react"], "sparkly")
-    expect(r.ok).toBe(false)
-    expect(r.code).toBe("unsupported-variant")
-  })
-
-  it("rejects branded on a github CI status badge", () => {
-    const r = validateBadgeRequest("github", ["ci", "facebook", "react"], "branded")
-    expect(r.ok).toBe(false)
-    expect(r.code).toBe("unsupported-variant")
-    expect(r.message).toContain("github/ci")
-  })
-
-  it("allows branded on github stars", () => {
-    expect(validateBadgeRequest("github", ["stars", "facebook", "react"], "branded").ok).toBe(true)
-  })
-
-  it("defers (ok) for unregistered providers — non-breaking rollout", () => {
-    expect(validateBadgeRequest("not-a-real-provider", ["123"], "branded").ok).toBe(true)
-  })
-})
-
-describe("allowedVariantsForPath (drives the builder dropdown)", () => {
-  it("narrows branded out for a github CI path (with .svg + both orderings)", () => {
-    expect(allowedVariantsForPath("/github/vercel/next.js/ci.svg")).not.toContain("branded")
-    expect(allowedVariantsForPath("github/ci/vercel/next.js")).not.toContain("branded")
-  })
-
-  it("allows all variants for github stars", () => {
-    expect(allowedVariantsForPath("/github/vercel/next.js/stars.svg")).toEqual(ALL_VARIANTS)
-  })
-
-  it("allows all variants for a static badge", () => {
-    expect(allowedVariantsForPath("/badge/build-passing-green.svg")).toEqual(ALL_VARIANTS)
-  })
-
-  it("allows all variants for groups", () => {
-    expect(allowedVariantsForPath("/group/npm/react+github/stars/vercel/next.js.svg")).toEqual(ALL_VARIANTS)
-  })
-
-  it("defers to ALL_VARIANTS for unregistered providers", () => {
-    expect(allowedVariantsForPath("/not-a-real-provider/123.svg")).toEqual(ALL_VARIANTS)
-  })
-
-  it("drops branded for the flag provider (no brand identity)", () => {
-    expect(allowedVariantsForPath("/flag/in.svg")).not.toContain("branded")
-  })
-})
-
-describe("resolveVariant (route coercion — non-breaking)", () => {
-  it("keeps a valid variant", () => {
-    expect(resolveVariant("npm", ["v", "react"], "outline")).toBe("outline")
-  })
-
-  it("coerces branded on a state badge to default (not an error)", () => {
-    expect(resolveVariant("github", ["ci", "facebook", "react"], "branded")).toBe("default")
-  })
-
-  it("coerces legacy/unknown variant strings to default (legacy parity)", () => {
-    expect(resolveVariant("npm", ["v", "react"], "flat")).toBe("default")
-    expect(resolveVariant("npm", ["v", "react"], "subtle")).toBe("default")
-    expect(resolveVariant("npm", ["v", "react"], "sparkly")).toBe("default")
-  })
-
-  it("defaults when nothing requested", () => {
-    expect(resolveVariant("npm", ["v", "react"], undefined)).toBe("default")
-  })
-
-  it("coerces branded on a flag badge to default", () => {
-    expect(resolveVariant("flag", ["in"], "branded")).toBe("default")
-  })
-
-  it("keeps a valid variant on unregistered providers", () => {
-    expect(resolveVariant("not-a-real-provider", ["x"], "branded")).toBe("branded")
-  })
-})
-
-describe("allowedVariants", () => {
-  it("falls back to ALL_VARIANTS when a topic doesn't narrow", () => {
-    const npm = REGISTRY.find((p) => p.provider === "npm")!
-    const v = npm.topics.find((t) => t.topic === "v")!
-    expect(allowedVariants(v)).toEqual(ALL_VARIANTS)
-  })
-
-  it("uses the narrowed list when present", () => {
-    const gh = REGISTRY.find((p) => p.provider === "github")!
-    const ci = gh.topics.find((t) => t.topic === "ci")!
-    expect(allowedVariants(ci)).not.toContain("branded")
-  })
-})
+propTest("a path with no topic uses the provider's default, or none", property(name, (pkg) => {
+  expect(resolveTopic("npm", [pkg])?.topic).toBe("v")
+  expect(resolveTopic("badge", [pkg])?.topic).toBe("*")
+  expect(resolveTopic("reddit", [pkg])).toBeNull()
+  expect(validateBadgeRequest("reddit", [pkg], "branded").ok).toBe(true)
+  expect(allowedVariantsForPath("/flag/in.svg")).not.toContain("branded")
+  expect(allowedVariantsForPath(`/group/npm/${pkg}+github/stars/a/b.svg`)).toEqual(ALL_VARIANTS)
+}))

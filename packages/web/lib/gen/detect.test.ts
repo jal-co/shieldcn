@@ -2,60 +2,89 @@
  * shieldcn
  * lib/gen/detect.test
  *
- * `parseGithubUrl` gates every /gen inspect call — the same logic as
- * packages/cli/src/detect.ts's version (kept in sync by hand, not shared,
- * per this file's own docblock reference from the CLI side), covered here
- * too since a regression in either copy has the same blast radius: silently
- * inspecting/reporting on the wrong repo.
- *
- * `inspect()` itself (the network-heavy orchestration — probing ~50 files,
- * fetching package.json/README from raw.githubusercontent.com, hitting the
- * npm registry) is left uncovered here, the same scoping decision made for
- * the CLI package's inspectLocal/inspectRemote in PR-4.2: it needs realistic
- * fetch fixtures rather than a pass/fail network mock to be worth anything.
+ * `parseGithubUrl` decides which repository /gen inspects. It is a hand-kept
+ * copy of the CLI's (packages/cli/src/detect.ts), so both get the same rules.
  */
 
-import { describe, it, expect } from "vitest"
+import { expect } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
 import { parseGithubUrl } from "./detect"
 
-describe("parseGithubUrl", () => {
-  it("returns an error for empty input", () => {
-    expect(parseGithubUrl("")).toEqual({ error: "URL is required" })
-  })
+const nameChar = gen.constantFrom(..."abcXYZ019-_")
+const owner = gen.stringOf(nameChar, { minLength: 1, maxLength: 8 })
+const repo = gen
+  .tuple(owner, gen.constantFrom("", ".js", ".github"))
+  .map(([name, suffix]) => name + suffix)
 
-  it("parses owner/repo shorthand", () => {
-    expect(parseGithubUrl("vercel/next.js")).toEqual({
-      owner: "vercel",
-      repo: "next.js",
-      url: "https://github.com/vercel/next.js",
-    })
-  })
+const WAYS_TO_WRITE_A_REPO = {
+  shorthand: (o: string, r: string) => `${o}/${r}`,
+  "shorthand.git": (o: string, r: string) => `${o}/${r}.git`,
+  https: (o: string, r: string) => `https://github.com/${o}/${r}`,
+  http: (o: string, r: string) => `http://github.com/${o}/${r}`,
+  "no scheme": (o: string, r: string) => `github.com/${o}/${r}`,
+  "uppercase host": (o: string, r: string) => `https://GitHub.com/${o}/${r}`,
+  "trailing slash": (o: string, r: string) => `https://github.com/${o}/${r}/`,
+  "https .git": (o: string, r: string) => `https://github.com/${o}/${r}.git`,
+  "deep link": (o: string, r: string) => `https://github.com/${o}/${r}/tree/main/src`,
+  query: (o: string, r: string) => `https://github.com/${o}/${r}?tab=readme#top`,
+}
+type Way = keyof typeof WAYS_TO_WRITE_A_REPO
 
-  it("parses a full https URL and strips .git/trailing slash", () => {
-    expect(parseGithubUrl("https://github.com/vercel/next.js.git/")).toEqual({
-      owner: "vercel",
-      repo: "next.js",
-      url: "https://github.com/vercel/next.js",
-    })
-  })
+propTest(
+  "parseGithubUrl finds the same repository however it is written",
+  property(
+    owner,
+    repo,
+    gen.constantFrom(...(Object.keys(WAYS_TO_WRITE_A_REPO) as Way[])),
+    gen.constantFrom("", " ", "\n"),
+    (o, r, way, padding) => {
+      expect(parseGithubUrl(padding + WAYS_TO_WRITE_A_REPO[way](o, r) + padding)).toEqual({
+        owner: o,
+        repo: r,
+        url: `https://github.com/${o}/${r}`,
+      })
+    },
+  )
+    .example(["facebook", "react", "shorthand", ""])
+    .example(["vercel", "next.js", "https .git", ""]),
+)
 
-  it("ignores extra path segments", () => {
-    expect(parseGithubUrl("https://github.com/vercel/next.js/tree/canary")).toEqual({
-      owner: "vercel",
-      repo: "next.js",
-      url: "https://github.com/vercel/next.js",
-    })
-  })
+propTest(
+  "parseGithubUrl rejects every host that isn't github.com",
+  property(
+    gen.constantFrom("gitlab.com", "github.com.evil.dev", "notgithub.com", "raw.github.com", "github.co"),
+    owner,
+    repo,
+    (host, o, r) => {
+      expect(parseGithubUrl(`https://${host}/${o}/${r}`)).toEqual({
+        error: "URL must be a github.com repository",
+      })
+    },
+  ),
+)
 
-  it("rejects a non-github.com host", () => {
-    expect(parseGithubUrl("https://gitlab.com/vercel/next.js")).toEqual({
-      error: "URL must be a github.com repository",
-    })
-  })
-
-  it("rejects a URL with fewer than 2 path segments", () => {
-    expect(parseGithubUrl("https://github.com/vercel")).toEqual({
+propTest(
+  "parseGithubUrl rejects a github.com URL without a repository",
+  property(owner, gen.constantFrom("", "/"), (o, slash) => {
+    expect(parseGithubUrl(`https://github.com/${o}${slash}`)).toEqual({
       error: "Could not parse owner/repo from URL",
     })
-  })
-})
+  }),
+)
+
+propTest(
+  "parseGithubUrl asks for a URL when the input is blank",
+  property(gen.stringOf(gen.constantFrom(" ", "\t", "\n"), { maxLength: 5 }), (blank) => {
+    expect(parseGithubUrl(blank)).toEqual({ error: "URL is required" })
+  }),
+)
+
+propTest(
+  "parseGithubUrl answers any input with a repository or an error, never a throw",
+  property(gen.string({ maxLength: 40, charset: "unicode" }), (input) => {
+    const result = parseGithubUrl(input)
+    if ("error" in result) expect(result.error).not.toBe("")
+    else expect(result.url).toBe(`https://github.com/${result.owner}/${result.repo}`)
+  }).example(["not a url"]),
+)

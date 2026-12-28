@@ -65,3 +65,6 @@ logo-dev-email.txt
 # Cursor local files
 .cursor/
 .impeccable/
+
+# tear failure database (local replay tokens)
+.tear-failures/

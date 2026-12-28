@@ -2,87 +2,49 @@
  * shieldcn
  * badges/render-safety.test
  *
- * Regression lock for item P8: renderBadge/renderBadgeGroup dimension
- * overrides are clamped inside the renderer itself (not just at the route
- * layer), and a Satori failure degrades to a valid error badge instead of
- * propagating as an unhandled exception.
+ * No size override may reach Satori out of bounds, and a Satori failure has to
+ * end in an error badge or an error, never a loop.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { expect, vi } from "vitest"
 
-const satoriMock = vi.fn()
-vi.mock("satori", () => ({ default: (...args: unknown[]) => satoriMock(...args) }))
+const satori = vi.hoisted(() => vi.fn())
+vi.mock("satori", () => ({ default: satori }))
 
-import { renderBadge, clampBadgeDim, BADGE_DIM_BOUNDS } from "./render"
+import { BADGE_DIM_BOUNDS, clampBadgeDim, renderBadge } from "./render"
 import type { BadgeConfig } from "./types"
 
-function baseConfig(overrides: Partial<BadgeConfig> = {}): BadgeConfig {
-  return {
-    label: "test",
-    value: "42",
-    style: "default",
-    colors: { labelBg: "#000000", labelFg: "#ffffff", valueBg: "#000000", valueFg: "#ffffff", border: "#000000" },
-    ...overrides,
-  }
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>'
+const config: BadgeConfig = {
+  label: "test", value: "42", style: "default",
+  colors: { labelBg: "#000000", labelFg: "#ffffff", valueBg: "#000000", valueFg: "#ffffff", border: "#000000" },
 }
+const key = gen.constantFrom(...Object.keys(BADGE_DIM_BOUNDS))
+const anyNumber = gen.oneOf<number>([gen.int({ min: -300, max: 300 }), gen.constantFrom(1e9, -1e9, 0.5, NaN, Infinity, -Infinity)])
 
-const FALLBACK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>'
+propTest("a size is moved to the nearest bound, and nonsense to the smallest", property(key, anyNumber, (k, n) => {
+  const [min, max] = BADGE_DIM_BOUNDS[k]
+  const clamped = clampBadgeDim(k, n)
+  if (n >= min && n <= max) expect(clamped).toBe(n)
+  else expect(clamped).toBe(Number.isFinite(n) && n > max ? max : min)
+}))
 
-describe("clampBadgeDim", () => {
-  it("clamps a value above the max down to the max", () => {
-    expect(clampBadgeDim("height", 1e9)).toBe(BADGE_DIM_BOUNDS.height[1])
-  })
+propTest("no height gets to Satori out of bounds", property(anyNumber, async (height) => {
+  satori.mockReset().mockResolvedValue(SVG)
+  await renderBadge({ ...config, height })
+  const [min, max] = BADGE_DIM_BOUNDS.height
+  const drawn = satori.mock.calls[0][1].height
+  expect(drawn).toBeGreaterThanOrEqual(min)
+  expect(drawn).toBeLessThanOrEqual(max)
+}))
 
-  it("clamps a negative value up to the min", () => {
-    expect(clampBadgeDim("gap", -100)).toBe(BADGE_DIM_BOUNDS.gap[0])
-  })
-
-  it("passes an in-range value through unchanged", () => {
-    expect(clampBadgeDim("fontSize", 14)).toBe(14)
-  })
-
-  it("falls back to the bound's min for non-finite input (NaN, Infinity)", () => {
-    expect(clampBadgeDim("height", NaN)).toBe(BADGE_DIM_BOUNDS.height[0])
-    expect(clampBadgeDim("height", Infinity)).toBe(BADGE_DIM_BOUNDS.height[0])
-  })
-})
-
-describe("renderBadge — dimension overrides are clamped before reaching Satori", () => {
-  beforeEach(() => {
-    satoriMock.mockReset()
-    satoriMock.mockResolvedValue(FALLBACK_SVG)
-  })
-
-  it("clamps an absurd height override instead of passing it through to Satori", async () => {
-    await renderBadge(baseConfig({ height: 1e9 }))
-    const call = satoriMock.mock.calls[0]
-    const satoriOpts = call[1] as { height: number }
-    expect(satoriOpts.height).toBeLessThanOrEqual(BADGE_DIM_BOUNDS.height[1])
-  })
-})
-
-describe("renderBadge — Satori failure degrades to an error badge", () => {
-  beforeEach(() => {
-    satoriMock.mockReset()
-  })
-
-  it("returns a valid SVG instead of throwing when Satori fails once", async () => {
-    satoriMock.mockRejectedValueOnce(new Error("satori exploded"))
-    satoriMock.mockResolvedValueOnce(FALLBACK_SVG)
-
-    const svg = await renderBadge(baseConfig({ iconPaths: ["not valid path data"] }))
-    expect(svg).toContain("<svg")
-    // First call is the real render (fails); second is the internal
-    // renderErrorBadge fallback (succeeds) — never loops beyond that.
-    expect(satoriMock).toHaveBeenCalledTimes(2)
-  })
-
-  it("rethrows rather than looping forever when Satori is completely broken", async () => {
-    satoriMock.mockRejectedValue(new Error("satori is fundamentally broken"))
-    await expect(renderBadge(baseConfig())).rejects.toThrow("satori is fundamentally broken")
-    // One call for the real render, one for the error-badge fallback attempt
-    // — the second failure is on an internally-built plain config, so it
-    // propagates instead of recursing a third time.
-    expect(satoriMock).toHaveBeenCalledTimes(2)
-  })
-})
+propTest("a failed render is tried once more as an error badge", property(gen.int({ min: 0, max: 3 }), async (failures) => {
+  satori.mockReset().mockResolvedValue(SVG)
+  for (let i = 0; i < failures; i++) satori.mockRejectedValueOnce(new Error("satori exploded"))
+  const rendered = renderBadge(config)
+  if (failures < 2) expect(await rendered).toContain("<svg")
+  else await expect(rendered).rejects.toThrow("satori exploded")
+  expect(satori).toHaveBeenCalledTimes(Math.min(failures + 1, 2))
+}))

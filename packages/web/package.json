@@ -88,6 +88,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@anomaly/tear": "^0.4.0",
     "@sentry/profiling-node": "^10.63.0",
     "@tailwindcss/postcss": "^4",
     "@tailwindcss/typography": "^0.5.20",

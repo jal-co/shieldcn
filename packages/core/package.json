@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
+    "test:models": "tear test --runs 100",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
@@ -43,6 +44,7 @@
     "svgo": "^4.0.1"
   },
   "devDependencies": {
+    "@anomaly/tear": "^0.4.0",
     "@types/pg": "^8.20.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",

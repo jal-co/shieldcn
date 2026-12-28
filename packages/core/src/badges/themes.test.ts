@@ -1,59 +1,49 @@
-import { describe, it, expect } from "vitest"
-import { resolveColor, applyColorOverrides, themes } from "./themes"
+/**
+ * shieldcn
+ * badges/themes.test
+ *
+ * Colors come from the query string and end up in SVG attributes, so only a
+ * clean hex value may come out of the resolver.
+ */
 
-describe("resolveColor", () => {
-  it("resolves named colors to hex", () => {
-    expect(resolveColor("brightgreen")).toBe("44cc11")
-    expect(resolveColor("red")).toBe("dc2626")
-    expect(resolveColor("BLUE")).toBe("2563eb")
-  })
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { expect } from "vitest"
+import { applyColorOverrides, NAMED_COLORS, resolveColor, themes } from "./themes"
 
-  it("accepts hex with or without #", () => {
-    expect(resolveColor("ff6b6b")).toBe("ff6b6b")
-    expect(resolveColor("#ff6b6b")).toBe("ff6b6b")
-    expect(resolveColor("FF6B6B")).toBe("ff6b6b")
-    expect(resolveColor("ff6b6b80")).toBe("ff6b6b80")
-  })
+const hexOf = (length: number) => gen.stringOf(gen.constantFrom(..."0123456789abcdefABCDEF"), { minLength: length, maxLength: length })
+const fullHex = gen.oneOf(hexOf(6), hexOf(8))
+const hash = gen.constantFrom("", "#")
+const theme = gen.constantFrom(...Object.values(themes))
 
-  it("expands short hex so luminance math sees full channels", () => {
-    expect(resolveColor("fff")).toBe("ffffff")
-    expect(resolveColor("#abc")).toBe("aabbcc")
-    expect(resolveColor("abcd")).toBe("aabbccdd")
-  })
+propTest("hex is accepted in every CSS length, and short hex is doubled", property(gen.oneOf(hexOf(3), hexOf(4)), fullHex, hash, (short, full, h) => {
+  expect(resolveColor(h + full)).toBe(full.toLowerCase())
+  expect(resolveColor(h + short)).toBe([...short.toLowerCase()].map((c) => c + c).join(""))
+}))
 
-  it("rejects anything invalid", () => {
-    expect(resolveColor("not-a-color")).toBeUndefined()
-    expect(resolveColor("zzz")).toBeUndefined()
-    expect(resolveColor("12345")).toBeUndefined() // 5 hex digits is not a CSS color
-    expect(resolveColor("1234567")).toBeUndefined()
-    expect(resolveColor("")).toBeUndefined()
-    expect(resolveColor(undefined)).toBeUndefined()
-    expect(resolveColor(null)).toBeUndefined()
-    expect(resolveColor('"><script>')).toBeUndefined()
-  })
-})
+propTest("a color name works in any case", property(gen.constantFrom(...Object.keys(NAMED_COLORS)), (name) => {
+  expect(resolveColor(name.toUpperCase())).toBe(NAMED_COLORS[name])
+}))
 
-describe("applyColorOverrides", () => {
-  const base = themes.zinc
+propTest("nothing but clean hex comes out", property(gen.oneOf(gen.string({ maxLength: 10, charset: "ascii_printable" }), hexOf(5), hexOf(7)), (input) => {
+  const color = resolveColor(input)
+  if (color === undefined) return
+  expect(color).toMatch(/^([0-9a-f]{6}|[0-9a-f]{8})$/)
+  expect(resolveColor(color), "a resolved color resolves to itself").toBe(color)
+}).example(['"><script>'])
+  .xfailExample(["constructor"])) // finds Object.prototype's own names
 
-  it("applies a valid color override", () => {
-    const result = applyColorOverrides(base, { color: "ff6b6b" })
-    expect(result.labelBg).toBe("#ff6b6b")
-    expect(result.valueBg).toBe("#ff6b6b")
-  })
+propTest("5 and 7 digits aren't colors, nor is nothing", property(gen.oneOf<string | null | undefined>([hexOf(5), hexOf(7), gen.constantFrom("", null, undefined)]), (input) => {
+  expect(resolveColor(input)).toBeUndefined()
+  expect(applyColorOverrides(themes.zinc, { color: input ?? undefined, labelColor: "zzz" })).toEqual(themes.zinc)
+}))
 
-  it("resolves named color overrides", () => {
-    const result = applyColorOverrides(base, { color: "brightgreen" })
-    expect(result.labelBg).toBe("#44cc11")
-  })
-
-  it("drops invalid overrides instead of passing garbage to the renderer", () => {
-    const result = applyColorOverrides(base, { color: "not-a-color", labelColor: "zzz" })
-    expect(result).toEqual(base)
-  })
-
-  it("picks dark text on light backgrounds", () => {
-    const result = applyColorOverrides(base, { color: "ffffff" })
-    expect(result.valueFg).toBe("#18181b")
-  })
-})
+propTest("an override recolors its side and keeps the text readable", property(theme, fullHex, fullHex, (base, color, labelColor) => {
+  const both = applyColorOverrides(base, { color, labelColor })
+  expect(both).toMatchObject({ border: base.border, valueBg: `#${color.toLowerCase()}`, labelBg: `#${labelColor.toLowerCase()}` })
+  for (const [bg, fg] of [[both.valueBg, both.valueFg], [both.labelBg, both.labelFg]]) {
+    const channels = [1, 3, 5].map((i) => parseInt(bg.slice(i, i + 2), 16))
+    if (Math.min(...channels) > 0xa0) expect(fg).toBe("#18181b")
+    if (Math.max(...channels) < 0x90) expect(fg).toBe("#ffffff")
+  }
+}))

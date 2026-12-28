@@ -2,77 +2,44 @@
  * shieldcn
  * branded-brand-bridge.test
  *
- * A `variant=branded` badge with no explicit brand adopts a managed brand whose
- * slug matches its provider (e.g. /github/...?variant=branded → the "github"
- * brand), so editing that brand restyles every branded badge for the provider
- * site-wide. Explicit ?brand= / ?color= still win; non-branded variants and
- * unmatched providers are untouched.
- *
- * getBrand is mocked so the bridge is tested without a database.
+ * A branded badge takes its color from the managed brand named after its
+ * provider, so editing that brand restyles them all. Only branded badges do, and
+ * a color in the URL still wins.
  */
 
-import { describe, it, expect, vi } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { afterEach, beforeEach, expect, vi } from "vitest"
 
-// A managed "github" brand that recolors branded badges magenta (#FF00FF).
-vi.mock("./brands", async (orig) => {
-  const actual = await orig<typeof import("./brands")>()
-  return {
-    ...actual,
-    getBrand: vi.fn(async (slug: string) =>
-      slug === "github"
-        ? { id: 1, slug: "github", ownerId: "test", name: "GitHub", config: { color: "FF00FF" }, profile: {}, brandMd: null }
-        : null,
-    ),
-    getBrandAsset: vi.fn(async () => null),
-    getBrandFont: vi.fn(async () => null),
-  }
-})
+const brand = vi.hoisted(() => ({ color: "" }))
+vi.mock("./brands", async (original) => ({
+  ...(await original<typeof import("./brands")>()),
+  getBrand: async (slug: string) =>
+    slug === "github" ? { id: 1, slug, ownerId: "test", name: "GitHub", config: { color: brand.color }, profile: {}, brandMd: null } : null,
+  getBrandAsset: async () => null,
+  getBrandFont: async () => null,
+}))
+vi.mock("./badge-stats", () => ({ recordBadgeStat: async () => {} }))
 
-const { createBadgeHandlers } = await import("./route-handler")
+import { getSvg, hex } from "./test-route"
 
-function ctx(slug: string[]) {
-  return { params: Promise.resolve({ slug }) }
-}
-const MAGENTA = /fill="(#f0f|#ff00ff)"/i
+beforeEach(() => vi.stubGlobal("fetch", async () => Response.json({ stargazers_count: 5, full_name: "a/b" })))
+afterEach(() => vi.unstubAllGlobals())
 
-async function renderSvg(path: string, slug: string[]) {
-  const { GET } = createBadgeHandlers()
-  const res = await GET(new Request(`https://x.dev${path}`), ctx(slug))
-  return res.text()
-}
+const variant = gen.constantFrom("branded", "default", "secondary", "outline", null)
+const path = gen.constantFrom("/github/stars/a/b.svg", "/badge/build-passing.svg")
 
-describe("branded → managed-brand bridge", () => {
-  it("applies a provider-matched brand's color to a branded badge", async () => {
-    const svg = await renderSvg(
-      "/badge/build-passing.svg?variant=branded&logo=github",
-      ["badge", "build-passing.svg"],
-    )
-    // provider = "badge" here → no match; use a github-provider path instead.
-    expect(svg).not.toMatch(MAGENTA)
-  })
+propTest("only a branded badge of the brand's provider takes its color", property(path, variant, hex, gen.option(hex, { nil: null }), async (p, v, brandColor, own, cx) => {
+  // Near-black, near-white and gray colors are also the badges' own.
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(brandColor.slice(i, i + 2), 16))
+  cx.assume(Math.max(r, g, b) - Math.min(r, g, b) > 60 && own !== brandColor)
+  brand.color = brandColor
+  const query = new URLSearchParams()
+  if (v) query.set("variant", v)
+  if (own) query.set("color", own)
+  const svg = (await getSvg(`${p}?${query}`)).toLowerCase()
 
-  it("recolors a branded github badge from the matching 'github' brand", async () => {
-    const svg = await renderSvg(
-      "/github/stars/vercel/next.js.svg?variant=branded",
-      ["github", "stars", "vercel", "next.js.svg"],
-    )
-    expect(svg).toMatch(MAGENTA)
-  })
-
-  it("does NOT affect a non-branded github badge", async () => {
-    const svg = await renderSvg(
-      "/github/stars/vercel/next.js.svg",
-      ["github", "stars", "vercel", "next.js.svg"],
-    )
-    expect(svg).not.toMatch(MAGENTA)
-  })
-
-  it("lets an explicit ?color= win over the matched brand", async () => {
-    const svg = await renderSvg(
-      "/github/stars/vercel/next.js.svg?variant=branded&color=00ff00",
-      ["github", "stars", "vercel", "next.js.svg"],
-    )
-    expect(svg).not.toMatch(MAGENTA)
-    expect(svg).toMatch(/fill="(#0f0|#00ff00|lime)"/i)
-  })
-})
+  const adopts = p.startsWith("/github") && v === "branded" && own === null
+  expect(svg.includes(`fill="#${brandColor}"`)).toBe(adopts)
+  if (own && v === "branded") expect(svg).toContain(`fill="#${own}"`)
+}).withOptions({ maxRuns: 60 }))

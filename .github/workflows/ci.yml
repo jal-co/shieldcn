@@ -16,6 +16,17 @@ concurrency:
 jobs:
   build-lint-test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-retries 15
     steps:
       - uses: actions/checkout@v7
 
@@ -38,6 +49,15 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Model tests
+        run: pnpm --filter @shieldcn/core test:models
+        env:
+          DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
+          # GitHub's runners don't allow the namespaces tear would isolate tests in.
+          TEAR_NO_NAMESPACES: 1
 
       - name: Typecheck (cli, engine)
         run: pnpm typecheck

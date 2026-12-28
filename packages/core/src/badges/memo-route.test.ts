@@ -1,75 +1,62 @@
 /**
  * shieldcn
- * src/badges/memo-route.test
+ * badges/memo-route.test
  *
- * Route-level validation for PUT /memo/... (handleBadgePUT). These all
- * short-circuit before touching Postgres, so they run without DATABASE_URL —
- * unlike providers/memo.test.ts, which covers the DB-backed upsert semantics
- * and is skipped without a real database.
+ * PUT /memo/{key}/{label}/{value}/{color}: what is refused, and that nothing
+ * refused reaches storage. Storage itself is tested in providers/memo.tear.ts.
  */
 
-import { describe, it, expect } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { expect, vi } from "vitest"
+
+const upsert = vi.hoisted(() => vi.fn())
+vi.mock("../providers/memo", () => ({ upsertMemoBadge: upsert, getMemoBadge: vi.fn() }))
+
 import { handleBadgePUT } from "../route-handler"
 
-function put(path: string, slug: string[], opts: { auth?: string; ip?: string } = {}) {
-  const headers: Record<string, string> = {}
-  if (opts.auth !== undefined) headers.authorization = opts.auth
-  if (opts.ip) headers["x-forwarded-for"] = opts.ip
-  return handleBadgePUT(new Request(`https://x.dev${path}`, { method: "PUT", headers }), slug)
-}
+const put = (slug: string[], ip: string, authorization?: string) =>
+  handleBadgePUT(new Request(`https://x.dev/${slug.join("/")}`, {
+    method: "PUT", headers: { "x-forwarded-for": ip, ...(authorization === undefined ? {} : { authorization }) },
+  }), slug)
 
-describe("handleBadgePUT /memo validation", () => {
-  it("400s on an incomplete memo path", async () => {
-    const res = await put("/memo/key", ["memo", "key"], { auth: "Bearer t", ip: "1.1.1.1" })
-    expect(res.status).toBe(400)
-  })
+// Writes are limited by address, so each run comes from its own.
+let run = 0
+const newIp = () => `10.0.${run >> 8}.${run++ & 255}`
 
-  it("401s when the Authorization header is missing", async () => {
-    const res = await put("/memo/k/l/v", ["memo", "k", "l", "v"], { ip: "1.1.1.2" })
-    expect(res.status).toBe(401)
-  })
+const field = gen.oneOf<string>([
+  gen.string({ minLength: 1, maxLength: 12, charset: "ascii_printable" }),
+  gen.int({ min: 98, max: 103 }).map((n) => "v".repeat(n)),
+])
+const key = gen.oneOf(gen.constant("key"), gen.int({ min: 198, max: 203 }).map((n) => "k".repeat(n)))
 
-  it("401s on an empty bearer token", async () => {
-    const res = await put("/memo/k/l/v", ["memo", "k", "l", "v"], { auth: "Bearer ", ip: "1.1.1.3" })
-    expect(res.status).toBe(401)
-  })
-
-  it("400s when the key exceeds 200 characters", async () => {
-    const longKey = "k".repeat(201)
-    const res = await put(`/memo/${longKey}/l/v`, ["memo", longKey, "l", "v"], { auth: "Bearer t", ip: "1.1.1.4" })
-    expect(res.status).toBe(400)
+propTest("a write is stored exactly when all of it is valid", property(
+  key, field, field, gen.option(field, { nil: undefined }), gen.constantFrom("Bearer token", undefined, "Bearer ", "Basic abc"), gen.bool(),
+  async (k, label, value, color, auth, broken) => {
+    upsert.mockReset().mockResolvedValue({ ok: true })
+    const slug = ["memo", k, encodeURIComponent(label), broken ? "%zz" : encodeURIComponent(value), ...(color ? [encodeURIComponent(color)] : [])]
+    const res = await put(slug, newIp(), auth)
     const body = await res.json()
-    expect(body.error).toMatch(/too long/i)
-  })
 
-  it("400s on malformed percent-encoding instead of throwing an unhandled 500", async () => {
-    // "%zz" is not valid percent-encoding — decodeURIComponent throws a raw URIError on this.
-    const res = await put("/memo/k/%zz/v", ["memo", "k", "%zz", "v"], { auth: "Bearer t", ip: "1.1.1.5" })
-    expect(res.status).toBe(400)
-    const body = await res.json()
-    expect(body.error).toMatch(/invalid url encoding/i)
-  })
+    const tooLong = [label, value, color ?? ""].some((s) => s.length > 100)
+    if (auth !== "Bearer token") expect(res.status).toBe(401)
+    else if (k.length > 200) expect([res.status, body.error]).toEqual([400, expect.stringMatching(/too long/i)])
+    else if (broken) expect([res.status, body.error]).toEqual([400, expect.stringMatching(/invalid url encoding/i)])
+    else if (tooLong) expect([res.status, body.error]).toEqual([400, expect.stringMatching(/100 characters/i)])
+    else expect(res.status).toBe(200)
+    expect(upsert.mock.calls).toEqual(res.status === 200 ? [[k, label, value, color, "token"]] : [])
+  },
+).withOptions({ maxRuns: 200 }))
 
-  it("400s when label/value/color exceed 100 characters", async () => {
-    const longValue = "v".repeat(101)
-    const res = await put(`/memo/k/l/${longValue}`, ["memo", "k", "l", longValue], { auth: "Bearer t", ip: "1.1.1.6" })
-    expect(res.status).toBe(400)
-    const body = await res.json()
-    expect(body.error).toMatch(/100 characters/i)
-  })
+propTest("a path without a value is a bad request", property(gen.array(gen.constantFrom("a", "b"), { maxLength: 2 }), async (rest) => {
+  expect((await put(["memo", ...rest], newIp(), "Bearer token")).status).toBe(400)
+}))
 
-  it("429s after exceeding the per-IP write rate limit", async () => {
-    // The 20 requests under the limit still reach upsertMemoBadge, which — with
-    // no DATABASE_URL configured — retries once after a 250ms pause on each
-    // connection error (db.ts's query(), a deliberate serverless-Postgres-
-    // wake-up retry, not a bug). 20 × ~250ms comes in right at vitest's 5s
-    // default, so this needs real headroom rather than a tighter budget.
-    const ip = "1.1.1.7"
-    let lastStatus = 0
-    for (let i = 0; i < 21; i++) {
-      const res = await put("/memo/k/l/v", ["memo", "k", "l", "v"], { auth: "Bearer t", ip })
-      lastStatus = res.status
-    }
-    expect(lastStatus).toBe(429)
-  }, 15_000)
-})
+propTest("each address gets 20 writes a minute, refused ones included", property(gen.array(gen.bool(), { minLength: 15, maxLength: 28 }), async (authorized) => {
+  upsert.mockReset().mockResolvedValue({ ok: true })
+  const ip = newIp()
+  const statuses: number[] = []
+  for (const ok of authorized) statuses.push((await put(["memo", "k", "l", "v"], ip, ok ? "Bearer token" : undefined)).status)
+  expect(statuses).toEqual(authorized.map((ok, i) => (i >= 20 ? 429 : ok ? 200 : 401)))
+  expect((await put(["memo", "k", "l", "v"], newIp(), "Bearer token")).status).toBe(200)
+}).withOptions({ maxRuns: 30 }))

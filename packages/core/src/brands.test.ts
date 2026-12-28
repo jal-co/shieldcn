@@ -2,53 +2,46 @@
  * @shieldcn/core
  * src/brands.test.ts
  *
- * Pure-function tests for brand slug validation and param merging (no DB).
+ * Which slugs a brand may claim, and how its style mixes with a badge's own
+ * query params. Neither touches the database.
  */
 
-import { describe, it, expect } from "vitest"
-import { isValidBrandSlug, applyBrandToParams, type BrandConfig } from "./brands"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { expect } from "vitest"
+import { applyBrandToParams, isValidBrandSlug, RESERVED_BRAND_SLUGS, type BrandConfig } from "./brands"
 
-describe("isValidBrandSlug", () => {
-  it("accepts lowercase alphanumeric slugs with internal hyphens", () => {
-    expect(isValidBrandSlug("acme")).toBe(true)
-    expect(isValidBrandSlug("acme-corp")).toBe(true)
-    expect(isValidBrandSlug("a1")).toBe(true)
-  })
+const alnum = "abcdefghijklmnopqrstuvwxyz0123456789"
+const slug = gen.tuple(
+  gen.stringOf(gen.constantFrom(...alnum), { minLength: 1, maxLength: 1 }),
+  gen.stringOf(gen.constantFrom(...alnum, "-"), { maxLength: 38 }),
+  gen.stringOf(gen.constantFrom(...alnum), { minLength: 1, maxLength: 1 }),
+).map((parts) => parts.join(""))
 
-  it("rejects uppercase, edge hyphens, and too-short/long slugs", () => {
-    expect(isValidBrandSlug("Acme")).toBe(false)
-    expect(isValidBrandSlug("-acme")).toBe(false)
-    expect(isValidBrandSlug("acme-")).toBe(false)
-    expect(isValidBrandSlug("acme--corp")).toBe(true) // internal hyphens allowed
-    expect(isValidBrandSlug("a".repeat(41))).toBe(false)
-  })
+propTest("a slug is lowercase letters, digits and inner hyphens, up to 40 characters", property(slug, (s, cx) => {
+  cx.assume(!RESERVED_BRAND_SLUGS.has(s))
+  expect(isValidBrandSlug(s)).toBe(true)
+  for (const bad of [`-${s}`, `${s}-`, `${s}A`, `${s} `, `${s}/x`, `${s}\n`, s.padEnd(41, "a")]) {
+    expect(isValidBrandSlug(bad), JSON.stringify(bad)).toBe(false)
+  }
+}).example(["acme--corp"]))
 
-  it("rejects reserved slugs", () => {
-    expect(isValidBrandSlug("logo")).toBe(false)
-    expect(isValidBrandSlug("api")).toBe(false)
-    expect(isValidBrandSlug("shieldcn")).toBe(false)
-  })
+propTest("names the site uses itself can't be claimed", property(gen.constantFrom(...RESERVED_BRAND_SLUGS), (s) => {
+  expect(isValidBrandSlug(s)).toBe(false)
+}))
+
+const style = gen.record({
+  theme: gen.option(gen.constantFrom("blue", "rose", ""), { nil: undefined }),
+  variant: gen.option(gen.constantFrom("branded", "outline"), { nil: undefined }),
+  font: gen.option(gen.constantFrom("geist", "inter"), { nil: undefined }),
 })
 
-describe("applyBrandToParams", () => {
-  const config: BrandConfig = { theme: "blue", variant: "branded", font: "geist" }
-
-  it("fills in brand values when the param is absent", () => {
-    const merged = applyBrandToParams(new URLSearchParams(""), config)
-    expect(merged.get("theme")).toBe("blue")
-    expect(merged.get("variant")).toBe("branded")
-    expect(merged.get("font")).toBe("geist")
-  })
-
-  it("lets explicit query params win over brand values", () => {
-    const merged = applyBrandToParams(new URLSearchParams("theme=rose"), config)
-    expect(merged.get("theme")).toBe("rose") // query wins
-    expect(merged.get("variant")).toBe("branded") // brand fills the gap
-  })
-
-  it("does not mutate the input params", () => {
-    const input = new URLSearchParams("theme=rose")
-    applyBrandToParams(input, config)
-    expect(input.get("variant")).toBeNull()
-  })
-})
+propTest("a brand fills only the params the badge leaves out", property(style, style, (own, brand) => {
+  const given = Object.entries<string | undefined>(own).filter((e): e is [string, string] => e[1] !== undefined)
+  const params = new URLSearchParams(given)
+  const merged = applyBrandToParams(params, brand as BrandConfig)
+  for (const key of Object.keys(own) as (keyof typeof own)[]) {
+    expect(merged.get(key)).toBe(own[key] ?? brand[key] ?? null)
+  }
+  expect([...params], "the badge's own params are untouched").toEqual(given)
+}))

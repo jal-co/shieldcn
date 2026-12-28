@@ -3,33 +3,39 @@
  * lib/builder-output.test
  */
 
-import { describe, it, expect } from "vitest"
+import { expect } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
 import { formatImageOutput } from "./builder-output"
+import { markdownToDocument } from "./studio-import"
 
-const URL = "https://shieldcn.dev/header/gradient.svg"
+const word = gen.stringOf(gen.constantFrom(..."abc XYZ09-"), { minLength: 1, maxLength: 8 })
+  .map((s) => s.trim() || "alt")
+const url = gen.url().map(String)
+const link = gen.option(url, { nil: undefined })
 
-describe("formatImageOutput", () => {
-  it("formats a bare markdown image with no link", () => {
-    expect(formatImageOutput(URL, "markdown", "header")).toBe(`![header](${URL})`)
-  })
+propTest(
+  "copied Markdown reads back as the same image, alt text and link",
+  property(url, word, link, (src, alt, href) => {
+    const [block] = markdownToDocument(formatImageOutput(src, "markdown", alt, href), "https://shieldcn.dev")
+    expect(block).toMatchObject({ type: "image", src, alt, link: href })
+  }),
+)
 
-  it("wraps a markdown image in a link when link is given", () => {
-    expect(formatImageOutput(URL, "markdown", "header", "https://example.com")).toBe(
-      `[![header](${URL})](https://example.com)`,
-    )
-  })
+propTest(
+  "copied HTML holds the same image, alt text and link",
+  property(url, word, link, (src, alt, href) => {
+    const { body } = new DOMParser().parseFromString(formatImageOutput(src, "html", alt, href), "text/html")
+    const img = body.querySelector("img")!
+    expect([img.getAttribute("src"), img.alt]).toEqual([src, alt])
+    expect(img.closest("a")?.getAttribute("href")).toBe(href)
+    expect(body.textContent).toBe("")
+  }),
+)
 
-  it("formats a bare HTML <img> with no link", () => {
-    expect(formatImageOutput(URL, "html", "header")).toBe(`<img alt="header" src="${URL}">`)
-  })
-
-  it("wraps an HTML <img> in an <a> when link is given", () => {
-    expect(formatImageOutput(URL, "html", "header", "https://example.com")).toBe(
-      `<a href="https://example.com"><img alt="header" src="${URL}" /></a>`,
-    )
-  })
-
-  it("returns the bare URL for the 'url' format regardless of link/alt", () => {
-    expect(formatImageOutput(URL, "url", "header", "https://example.com")).toBe(URL)
-  })
-})
+propTest(
+  "a copied URL is the URL alone",
+  property(url, word, link, (src, alt, href) => {
+    expect(formatImageOutput(src, "url", alt, href)).toBe(src)
+  }),
+)
