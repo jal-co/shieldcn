@@ -33,6 +33,13 @@ describe("getSimpleIcon caching", () => {
     expect(result?.defaultColor).toMatch(/^[0-9A-Fa-f]{6}$/)
   })
 
+  it("resolves the Blood logo with its brand color", async () => {
+    const result = await getSimpleIcon("blood")
+    expect(result?.icon.viewBox).toBe("0 0 452 452")
+    expect(result?.icon.isStroke).toBeFalsy()
+    expect(result?.defaultColor).toBe("DC1F3A")
+  })
+
   it("only renders a react-icons slug once across repeated lookups (cache hit on the 2nd+ call)", async () => {
     renderSpy.mockClear()
     const slug = "ri:FaReact"
