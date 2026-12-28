@@ -193,7 +193,7 @@ var NAMED_COLORS = {
 function resolveColor(color) {
   if (!color) return void 0;
   const lower = color.toLowerCase().trim();
-  if (NAMED_COLORS[lower]) return NAMED_COLORS[lower];
+  if (Object.hasOwn(NAMED_COLORS, lower)) return NAMED_COLORS[lower];
   const hex = lower.replace(/^#/, "");
   if (!/^([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(hex)) return void 0;
   if (hex.length <= 4) return hex.split("").map((c) => c + c).join("");
@@ -257,7 +257,7 @@ var DEFAULT_ACCENT = "#3b82f6";
 function resolveAccent(theme, color) {
   const c = resolveColor(color);
   if (c) return `#${c}`;
-  if (theme && theme in themes) return themes[theme].border;
+  if (theme && Object.hasOwn(themes, theme)) return themes[theme].border;
   return DEFAULT_ACCENT;
 }
 function rgba(hex, alpha) {
