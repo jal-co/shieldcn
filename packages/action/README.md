@@ -1,5 +1,15 @@
 # shieldcn starchart
 
+> **Deprecated.** GitHub's star history API made hosted charts work again, so
+> you no longer need an Action to have one. `v1` keeps working but gets no more
+> updates. Swap it for a [hosted chart](https://shieldcn.dev/docs/charts/star-history):
+>
+> ```markdown
+> ![Star history](https://shieldcn.dev/chart/github/stars/OWNER/REPO.svg)
+> ```
+>
+> Hosted charts only cover public repositories. If yours is private, stay on `v1`.
+
 Star-history charts for your README — rendered as shadcn-styled SVG cards and
 committed to your repo by a GitHub Action.
 

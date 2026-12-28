@@ -1,26 +1,26 @@
 core:changelogs:
-  - content: "---\npackages:\n  \"@shieldcn/action\":\n    type: minor\n---\n\n# Privacy-safe star history and chart pull requests\n\nFetch complete weekly star history with GitHub's new privacy-safe endpoint.\nThe Action and hosted charts now share the same cumulative series builder.\n\nSet `pull-request: true` to open or update a chart PR instead of pushing to a\nprotected default branch. PR mode commits only generated chart files and\nreturns the PR URL through `pull-request-url`. It requires `contents: write`\nand `pull-requests: write`. Direct commits remain the default, and\n`commit: false` still writes files without publishing them.\n"
-    filename: star-history-and-chart-pull-requests.md
+  - content: "---\npackages:\n  \"@shieldcn/action\":\n    type: minor\n---\n\n# The starchart action is deprecated\n\nGitHub's star history API made hosted charts work again, so you no longer need\nan Action to have one. `v1` keeps working but gets no more updates, and each run\nnow shows a warning. See\n[how to switch](https://shieldcn.dev/docs/charts/star-history) to a hosted\nchart. Hosted charts only cover public repositories: if yours is private, stay\non `v1`.\n\nAlso, `theme` and `color` values such as `constructor` are now ignored instead\nof being treated as real names.\n"
+    filename: deprecate-starchart.md
     v: 0.0.0
 core:packages:
   - id: npm:shieldcn
     updated: false
+  - id: npm:shieldcn-cli
+    updated: false
   - changelogIds:
-      - star-history-and-chart-pull-requests.md
+      - deprecate-starchart.md
     id: npm:@shieldcn/action
     updated: true
-  - id: npm:shieldcn-cli
+  - id: npm:@shieldcn/web
     updated: false
   - id: npm:@shieldcn/core
     updated: false
   - id: npm:@shieldcn/engine
-    updated: false
-  - id: npm:@shieldcn/web
     updated: false
 npm:packages:
   - id: npm:shieldcn
-  - id: npm:@shieldcn/action
   - id: npm:shieldcn-cli
+  - id: npm:@shieldcn/action
+  - id: npm:@shieldcn/web
   - id: npm:@shieldcn/core
   - id: npm:@shieldcn/engine
-  - id: npm:@shieldcn/web

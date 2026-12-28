@@ -720,6 +720,9 @@ function commitFiles(paths, message) {
   return true;
 }
 async function run() {
+  console.log(
+    "::warning title=shieldcn starchart is deprecated::This version keeps working but gets no more updates. Use a hosted chart instead: https://shieldcn.dev/docs/charts/star-history"
+  );
   const repoInput = getInput("repo", process.env.GITHUB_REPOSITORY ?? "");
   const [owner, repo] = repoInput.split("/");
   if (!owner || !repo) fail(`Invalid repo "${repoInput}" \u2014 expected "owner/repo".`);

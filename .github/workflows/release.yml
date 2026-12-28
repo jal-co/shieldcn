@@ -90,5 +90,5 @@ jobs:
           git push -f origin "$MAJOR"
           gh release create "v$VERSION" \
             --title "shieldcn starchart v$VERSION" \
-            --notes-file <(awk "/^## $VERSION\$/{f=1;next} /^## /{f=0} f" packages/action/CHANGELOG.md || echo "See CHANGELOG.md") \
+            --notes-file <(awk "/^## @shieldcn\/action@$VERSION\$/{f=1;next} /^## /{f=0} f" packages/action/CHANGELOG.md || echo "See CHANGELOG.md") \
             --verify-tag

@@ -1,6 +1,6 @@
 name: "shieldcn starchart"
 description: >-
-  Privacy-safe star-history charts rendered as a shadcn-styled SVG and
+  Deprecated, use a hosted chart from shieldcn.dev instead. Privacy-safe star-history charts rendered as a shadcn-styled SVG and
   committed to your repo by shieldcn[bot].
 author: "shieldcn"
 branding:

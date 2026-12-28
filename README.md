@@ -53,24 +53,11 @@ Hosted star charts use GitHub's privacy-safe weekly history API. Embed
 `https://shieldcn.dev/chart/github/stars/{owner}/{repo}.svg` for any public
 repository, or use `.png` and `.json` at the same path.
 
-To commit a light/dark SVG pair to your repo, use the **shieldcn starchart**
-GitHub Action:
-
-```yaml
-- uses: jal-co/shieldcn@v1
-  with:
-    theme: violet
-    pull-request: true
-```
-
-PR mode needs `contents: write`, `pull-requests: write`, and permission for
-Actions to create pull requests in repository settings.
-
-[**GitHub Action docs →**](https://shieldcn.dev/docs/charts/star-history) ·
-[action reference](packages/action/README.md)
+The **shieldcn starchart** GitHub Action is deprecated.
+[How to switch to a hosted chart](https://shieldcn.dev/docs/charts/star-history)
 
 <p align="center">
-  <a href="https://github.com/jal-co/shieldcn/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/shieldcn/star-chart-dark.svg" /><img alt="Star history of jal-co/shieldcn" src=".github/shieldcn/star-chart-light.svg" /></picture></a>
+  <a href="https://github.com/jal-co/shieldcn/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/chart/github/stars/jal-co/shieldcn.svg?theme=violet&amp;mode=dark" /><img alt="Star history of jal-co/shieldcn" src="https://shieldcn.dev/chart/github/stars/jal-co/shieldcn.svg?theme=violet&amp;mode=light" /></picture></a>
 </p>
 
 ## Sponsors
