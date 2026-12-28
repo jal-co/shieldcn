@@ -13,13 +13,13 @@
  * intentionally doesn't attempt one.
  */
 
-import { DEFAULT_BADGE_SIZE } from "./badges/types"
-
-/** Default values — if a param matches its default, strip it. */
+/**
+ * Default values — if a param matches its default, strip it. `size` is left out:
+ * a brand can set its own size, and an explicit `size=xs` has to override it.
+ */
 const DEFAULTS: Record<string, string> = {
   variant: "default",
   style: "default",
-  size: DEFAULT_BADGE_SIZE,
   mode: "dark",
   font: "inter",
   split: "false",

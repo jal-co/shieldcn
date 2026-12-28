@@ -21,7 +21,9 @@ vi.mock("./brands", async (orig) => {
     getBrand: vi.fn(async (slug: string) =>
       slug === "github"
         ? { id: 1, slug: "github", ownerId: "test", name: "GitHub", config: { color: "FF00FF" }, profile: {}, brandMd: null }
-        : null,
+        : slug === "large"
+          ? { id: 2, slug: "large", ownerId: "test", name: "Large", config: { size: "lg" }, profile: {}, brandMd: null }
+          : null,
     ),
     getBrandAsset: vi.fn(async () => null),
     getBrandFont: vi.fn(async () => null),
@@ -40,6 +42,13 @@ async function renderSvg(path: string, slug: string[]) {
   const res = await GET(new Request(`https://x.dev${path}`), ctx(slug))
   return res.text()
 }
+
+describe("a brand that sets its own size", () => {
+  it.each([["", 40], ["&size=xs", 24], ["&size=sm", 32]])("with %j renders at %ipx", async (query, height) => {
+    const svg = await renderSvg(`/badge/a-b-blue.svg?brand=large${query}`, ["badge", "a-b-blue.svg"])
+    expect(svg).toMatch(new RegExp(`^<svg[^>]* height="${height}"`))
+  })
+})
 
 describe("branded → managed-brand bridge", () => {
   it("applies a provider-matched brand's color to a branded badge", async () => {

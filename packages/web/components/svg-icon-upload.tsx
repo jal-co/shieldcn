@@ -141,6 +141,8 @@ function isValidSvg(content: string): boolean {
 
 export function SvgIconUpload({ value, onChange, className, allowRaster = false }: SvgIconUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null)
+  /** Counts logo changes, so a slow SVG conversion can't overwrite a newer one. */
+  const latestAction = useRef(0)
   const [dragOver, setDragOver] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [previewName, setPreviewName] = useState<string | null>(null)
@@ -154,6 +156,7 @@ export function SvgIconUpload({ value, onChange, className, allowRaster = false 
 
   const handleFile = useCallback(
     (file: File) => {
+      const action = ++latestAction.current
       setError(null)
       const isSvg = file.type.includes("svg") || file.name.toLowerCase().endsWith(".svg")
       const isRaster = RASTER_TYPES.includes(file.type) || RASTER_EXT.test(file.name)
@@ -176,6 +179,7 @@ export function SvgIconUpload({ value, onChange, className, allowRaster = false 
             return
           }
           const dataUri = await svgToDataUri(content)
+          if (action !== latestAction.current) return
           setPreviewName(extractSvgName(content))
           onChange(dataUri)
           setOpen(false)
@@ -209,6 +213,7 @@ export function SvgIconUpload({ value, onChange, className, allowRaster = false 
 
   const handlePaste = useCallback(
     async (text: string) => {
+      const action = ++latestAction.current
       setError(null)
       const trimmed = text.trim()
 
@@ -223,6 +228,7 @@ export function SvgIconUpload({ value, onChange, className, allowRaster = false 
       // Raw SVG
       if (isValidSvg(trimmed)) {
         const dataUri = await svgToDataUri(trimmed)
+        if (action !== latestAction.current) return
         setPreviewName(extractSvgName(trimmed))
         onChange(dataUri)
         setOpen(false)
@@ -254,6 +260,7 @@ export function SvgIconUpload({ value, onChange, className, allowRaster = false 
   }, [])
 
   const handleClear = useCallback(() => {
+    latestAction.current++
     onChange("")
     setPreviewName(null)
     setError(null)
