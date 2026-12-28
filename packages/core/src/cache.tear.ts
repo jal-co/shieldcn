@@ -30,7 +30,7 @@ const cacheHost = host<App, Request, Reply, null>({
   clock: "virtual",
   async open(ctx) {
     ctx.clock!.advanceMs(1) // lru-cache never expires an entry stored at time 0
-    const cache = (await import(`./cache?trial=${trial++}`)) as Cache
+    const cache: Cache = await import(`./cache?trial=${trial++}`)
     const app: App = { cache, served: 0, alerts: [] }
     cache.setProviderAlertCallback(({ reason, status }) => app.alerts.push({ reason, status: status ?? null }))
     return app
@@ -80,6 +80,7 @@ export default test<Act, State, { cache: typeof cacheHost }>({
     ...OUTCOMES.map((upstream) => choice<Act>({ cache: { op: "request", key: "a", upstream } }, upstream === "good" ? 3 : 1)),
     choice<Act>({ cache: { op: "request", key: "b", upstream: "good" } }),
     choice<Act>({ cache: { op: "request", key: "b", upstream: "missing" } }),
+    // SAFETY: this is the action env.advance builds.
     ...[10_007, 61_000, 301_000, 2 * HOUR_MS].map((ms) => choice<Act>(env.advance(ms) as Act)),
   ],
   act(w, a) {
@@ -90,7 +91,8 @@ export default test<Act, State, { cache: typeof cacheHost }>({
     }
   },
   reply(w, sent, raw) {
-    const { key, upstream } = sent.action as Request
+    const { key, upstream } = sent.action
+    // SAFETY: the reply is what the host's act returned.
     const { badge, called, stale, alerts } = raw as Reply
     const s = w.state
     const good = s.good[key]
@@ -123,7 +125,7 @@ export default test<Act, State, { cache: typeof cacheHost }>({
     expect(badge?.value ?? null, "a failed request serves the last good badge").toEqual(good?.value ?? null)
     expect(stale, "the caller hears that it is stale").toEqual(good !== undefined)
 
-    const limited = called && typeof upstream === "number"
+    const limited = called && (upstream === 429 || upstream === 503)
     const expected: Reply["alerts"] = limited ? [{ reason: upstream === 503 ? "unavailable" : "rate_limit", status: upstream }] : []
     if (limited) s.limitedAt = s.now
     if (!good) expected.push({ reason: "badge_unavailable", status: null })

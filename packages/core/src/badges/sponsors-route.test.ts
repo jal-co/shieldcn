@@ -42,7 +42,7 @@ function stubGitHub({ logins, featured = [], total }: Account) {
   const listTokens: string[] = []
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url === "https://api.github.com/graphql") {
-      listTokens.push((init!.headers as Record<string, string>).Authorization)
+      listTokens.push(new Headers(init!.headers).get("authorization") ?? "")
       return Response.json({ data: { repositoryOwner: logins && {
         __typename: "User",
         sponsors: {

@@ -152,7 +152,7 @@ export const chartBlock: Gen<ChartBlock> = gen
 
 /** What the sponsors and contributors cards have in common. */
 const cardState = {
-  size: gen.constantFrom("64", "96"),
+  size: gen.constantFrom("64", "80"),
   names: gen.bool(),
   titleAlign: align,
   avatarAlign: align,
@@ -181,7 +181,7 @@ export const sponsorsBlock: Gen<SponsorsBlock> = gen
       tierBackers: gen.bool(),
     }),
   })
-  .map((b) => ({ ...makeSponsorsBlock(), ...b, state: { ...SPONSORS_DEFAULTS, ...b.state } as SponsorsBlock["state"] }))
+  .map((b) => ({ ...makeSponsorsBlock(), ...b, state: { ...SPONSORS_DEFAULTS, ...b.state } }))
 
 export const contributorsBlock: Gen<ContributorsBlock> = gen
   .record({
@@ -197,7 +197,7 @@ export const contributorsBlock: Gen<ContributorsBlock> = gen
       min: gen.constantFrom("", "5"),
     }),
   })
-  .map((b) => ({ ...makeContributorsBlock(), ...b, state: { ...CONTRIBUTORS_DEFAULTS, ...b.state } as ContributorsBlock["state"] }))
+  .map((b) => ({ ...makeContributorsBlock(), ...b, state: { ...CONTRIBUTORS_DEFAULTS, ...b.state } }))
 
 export const imageBlock: Gen<ImageBlock> = gen
   .record({

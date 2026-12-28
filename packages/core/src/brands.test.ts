@@ -39,8 +39,9 @@ const style = gen.record({
 propTest("a brand fills only the params the badge leaves out", property(style, style, (own, brand) => {
   const given = Object.entries<string | undefined>(own).filter((e): e is [string, string] => e[1] !== undefined)
   const params = new URLSearchParams(given)
+  // SAFETY: the style is a brand's query params; only the three it sets are read.
   const merged = applyBrandToParams(params, brand as BrandConfig)
-  for (const key of Object.keys(own) as (keyof typeof own)[]) {
+  for (const key of ["theme", "variant", "font"] as const) {
     expect(merged.get(key)).toBe(own[key] ?? brand[key] ?? null)
   }
   expect([...params], "the badge's own params are untouched").toEqual(given)

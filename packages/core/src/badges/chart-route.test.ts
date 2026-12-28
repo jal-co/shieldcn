@@ -76,7 +76,7 @@ function stubCommits(createdAt: string, perMonth: number) {
   let months = 0
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     expect([String(input), init?.method]).toEqual(["https://api.github.com/graphql", "POST"])
-    const { query } = JSON.parse(String(init!.body)) as { query: string }
+    const { query }: { query: string } = JSON.parse(String(init!.body))
     const windows = [...query.matchAll(/(w\d+):\s*contributionsCollection/g)].map((match) => match[1])
     if (windows.length === 0) return Response.json({ data: { user: { createdAt } } })
     months += windows.length

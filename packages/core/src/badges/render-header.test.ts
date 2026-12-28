@@ -25,7 +25,7 @@ const maybe = <T,>(g: import("@anomaly/tear/pbt").Gen<T>) => gen.option(g, { nil
 propTest("every preset draws in both modes with ink that suits it", property(
   preset, mode, maybe(gen.constantFrom("dots", "grid", "none")), maybe(hex), maybe(gen.constantFrom("blue", "rose", "zinc")),
   (name, m, pattern, glow, theme) => {
-    const bg = background({ preset: name, mode: m as HeaderMode, pattern, glow, theme })
+    const bg = background({ preset: name, mode: m, pattern, glow, theme })
     expect(bg.isLight).toBe(m === "light")
     expect(bg.layers.includes("<rect")).toBe(name !== "transparent" || bg.defs.includes("<pattern") || glow !== null)
     if (pattern) expect(bg.defs.includes("<pattern")).toBe(pattern !== "none")

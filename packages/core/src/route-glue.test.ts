@@ -53,7 +53,8 @@ propTest("every memo write is measured with its outcome", property(
   async ([slug, authorization, status, outcome]) => {
     const onMetric = vi.fn()
     const { PUT } = createBadgeHandlers({ onMetric, onTrack: vi.fn() })
-    const headers = { "x-forwarded-for": `10.1.0.${address++}`, ...(authorization ? { authorization } : {}) }
+    const headers = new Headers({ "x-forwarded-for": `10.1.0.${address++}` })
+    if (authorization) headers.set("authorization", authorization)
     const res = await PUT(new Request("https://x.dev/", { method: "PUT", headers }), { params: Promise.resolve({ slug }) })
     expect(res.status).toBe(status)
     expect(onMetric.mock.calls).toEqual([[{ type: "counter", name: "memo.write", value: 1, tags: { outcome } }]])

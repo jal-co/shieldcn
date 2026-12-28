@@ -12,11 +12,10 @@ import { afterAll, expect, vi } from "vitest"
 import { gen, property } from "@anomaly/tear/pbt"
 import { propTest } from "@anomaly/tear/pbt/vitest"
 
-const env = vi.hoisted(() => ({
-  cookies: new Map<string, string>(),
-  pool: [] as [string, string][],
-  poolFails: false,
-}))
+const env = vi.hoisted(() => {
+  const pool: [string, string][] = []
+  return { cookies: new Map<string, string>(), pool, poolFails: false }
+})
 
 class Redirect extends Error {
   constructor(readonly path: string) {
@@ -118,19 +117,18 @@ propTest(
     if (a.code !== null) url.searchParams.set("code", a.code)
     if (a.state !== null) url.searchParams.set("state", a.state)
 
-    const outcome = await GET(new Request(url)).catch((error: unknown) => error)
+    const outcome = await GET(new Request(url)).catch((error: Error) => error)
     const problem = firstProblem(a)
     cx.collect(problem?.[1] ?? "pooled")
 
     if (problem) {
       const [status, error] = problem
-      expect(outcome).toBeInstanceOf(Response)
-      const response = outcome as Response
-      expect([response.status, await response.json()]).toEqual([status, { error }])
+      if (!(outcome instanceof Response)) throw outcome
+      expect([outcome.status, await outcome.json()]).toEqual([status, { error }])
       expect(env.pool).toEqual([])
     } else {
-      expect(outcome).toBeInstanceOf(Redirect)
-      expect((outcome as Redirect).path).toBe("/")
+      expect(outcome).toEqual(new Redirect("/"))
+      expect(outcome).toHaveProperty("path", "/")
       expect(env.pool).toEqual([["octocat", "gho_xyz"]])
     }
 

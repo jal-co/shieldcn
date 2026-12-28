@@ -17,13 +17,13 @@ afterEach(() => vi.unstubAllGlobals())
 
 interface Skill { source: string; skillId: string; installs: number }
 
-const SHAPES = {
+const API_VERSIONS = {
   v1: (data: Skill[], hasMore: boolean) => ({ data, pagination: { hasMore } }),
   legacy: (skills: Skill[], hasMore: boolean) => ({ skills, hasMore }),
 }
 
 /** The provider with an empty cache, asking a skills.sh with `pages` on one board, nothing on the others, and direct lookups if `direct`. */
-function stubSkills(view: string, pages: Skill[][], { shape = "v1", direct = false }: { shape?: keyof typeof SHAPES; direct?: boolean } = {}) {
+function stubSkills(view: string, pages: Skill[][], { version = "v1", direct = false }: { version?: keyof typeof API_VERSIONS; direct?: boolean } = {}) {
   vi.stubGlobal("fetch", async (raw: string) => {
     const url = new URL(raw)
     if (url.pathname !== "/api/v1/skills") {
@@ -32,7 +32,7 @@ function stubSkills(view: string, pages: Skill[][], { shape = "v1", direct = fal
     }
     const page = Number(url.searchParams.get("page"))
     const board = url.searchParams.get("view") === view ? pages : []
-    return Response.json(SHAPES[shape](board[page] ?? [], page < board.length - 1))
+    return Response.json(API_VERSIONS[version](board[page] ?? [], page < board.length - 1))
   })
   vi.resetModules()
   return import("./skills")
@@ -53,10 +53,10 @@ const BOARDS = [
 ] as const
 
 propTest("a skill's place counts everyone before it, on its own board", property(
-  gen.constantFrom(...BOARDS), sizes, gen.int({ min: 0, max: 47 }), gen.constantFrom<keyof typeof SHAPES>("v1", "legacy"),
-  async ([view, label, badge], pageSizes, pick, shape) => {
+  gen.constantFrom(...BOARDS), sizes, gen.int({ min: 0, max: 47 }), gen.constantFrom<keyof typeof API_VERSIONS>("v1", "legacy"),
+  async ([view, label, badge], pageSizes, pick, version) => {
     const pages = board(pageSizes)
-    const { [badge]: place } = await stubSkills(view, pages, { shape })
+    const { [badge]: place } = await stubSkills(view, pages, { version })
     const all = pages.flat()
     const at = pick % all.length
     const { source, skillId } = all[at]

@@ -2,7 +2,7 @@
  * shieldcn
  * badges/svg-parser.test
  *
- * Anyone can pass an SVG as a logo. Its shapes have to come through, and
+ * Anyone can pass an SVG as a logo. Its drawings have to come through, and
  * nothing else in it may: no handler, script, link or style.
  */
 
@@ -13,30 +13,30 @@ import { decodeSvgDataUri, parseSvg } from "./svg-parser"
 
 const size = gen.int({ min: 1, max: 24 })
 
-/** A shape's markup, and the path it should become. */
-interface Shape { tag: string; attrs: string; path: string }
+/** An element's markup, and the path it should become. */
+interface Drawing { tag: string; attrs: string; path: string }
 
-const shape: Gen<Shape> = gen.tuple(gen.constantFrom("path", "rect", "circle", "ellipse", "line", "polygon"), size, size, size, size)
+const drawing: Gen<Drawing> = gen.tuple(gen.constantFrom("path", "rect", "circle", "ellipse", "line", "polygon"), size, size, size, size)
   .map(([tag, a, b, c, d]) => {
-    const attrsAndPath: Record<string, [string, string]> = {
+    const attrsAndPath = {
       path: [`d="M${a} ${b}L${c} ${d}"`, `M${a} ${b}L${c} ${d}`],
       rect: [`x="${a}" y="${b}" width="${c}" height="${d}"`, `M${a},${b}h${c}v${d}h-${c}z`],
       circle: [`cx="${a}" cy="${b}" r="${c}"`, `M${a - c},${b}a${c},${c} 0 1,0 ${c * 2},0a${c},${c} 0 1,0 -${c * 2},0`],
       ellipse: [`cx="${a}" cy="${b}" rx="${c}" ry="${d}"`, `M${a - c},${b}a${c},${d} 0 1,0 ${c * 2},0a${c},${d} 0 1,0 -${c * 2},0`],
       line: [`x1="${a}" y1="${b}" x2="${c}" y2="${d}"`, `M${a},${b}L${c},${d}`],
       polygon: [`points="${a},${b} ${c},${d}"`, `M${a},${b}L${c},${d}Z`],
-    }
+    } satisfies Record<typeof tag, [string, string]>
     const [attrs, path] = attrsAndPath[tag]
     return { tag, attrs, path }
   })
 
-const shapes = gen.array(shape, { minLength: 1, maxLength: 4 })
+const drawings = gen.array(drawing, { minLength: 1, maxLength: 4 })
 const viewBox = gen.tuple(size, size).map(([w, h]) => `0 0 ${w} ${h}`)
-const draw = (box: string, drawn: Shape[], extra: { attr?: string; element?: string } = {}) =>
+const draw = (box: string, drawn: Drawing[], extra: { attr?: string; element?: string } = {}) =>
   `<svg viewBox="${box}">${drawn.map((s) => `<${s.tag} ${s.attrs} ${extra.attr ?? ""}/>${extra.element ?? ""}`).join("")}</svg>`
 const sorted = (paths: string[]) => [...paths].sort()
 
-propTest("every shape becomes the path it draws", property(viewBox, shapes, (box, drawn) => {
+propTest("every shape becomes the path it draws", property(viewBox, drawings, (box, drawn) => {
   const { icon, isStroke } = parseSvg(draw(box, drawn))!
   expect(icon.viewBox).toBe(box)
   expect(sorted(icon.paths ?? [icon.path])).toEqual(sorted(drawn.map((s) => s.path)))
@@ -62,7 +62,7 @@ const evilElement = gen.constantFrom(
   `<foreignObject><body onload="${EVIL}"></body></foreignObject>`, `<image href="${EVIL}"/>`, `<text>${EVIL}</text>`,
 )
 
-propTest("nothing but the shapes gets through", property(viewBox, shapes, evilAttr, evilElement, (box, drawn, attr, element) => {
+propTest("nothing but the shapes gets through", property(viewBox, drawings, evilAttr, evilElement, (box, drawn, attr, element) => {
   expect(parseSvg(draw(box, drawn, { attr, element }))).toEqual(parseSvg(draw(box, drawn)))
   expect(parseSvg(`<svg viewBox="${box}">${element}</svg>`)).toBeNull()
 }))
@@ -74,7 +74,7 @@ propTest("a number followed by anything else is only the number", property(size,
 }))
 
 propTest("an icon counts as line art only when nothing in it is filled", property(
-  shapes.map((all) => all.filter((s) => s.tag !== "rect")), size, gen.option(gen.constantFrom("currentColor", "#e11d48"), { nil: null }),
+  drawings.map((all) => all.filter((s) => s.tag !== "rect")), size, gen.option(gen.constantFrom("currentColor", "#e11d48"), { nil: null }),
   (drawn, width, fill, cx) => {
     cx.assume(drawn.length > 0)
     const attr = `stroke="currentColor" stroke-width="${width}" ${fill ? `fill="${fill}"` : ""}`

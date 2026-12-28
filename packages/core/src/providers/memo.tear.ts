@@ -18,6 +18,7 @@ type Act =
 type Reply = { ok: boolean; error: string | null }[]
 type Snap = Record<string, string | null>
 
+const RACES: Token[][] = [["alice"], ["bob"], ["alice", "bob"], ["alice", "alice"]]
 const KEYS = ["a", "b"]
 /** Each writer in a race writes its own value, so the badge shows who won. */
 const valueOf = (value: string, i: number) => `${value}.${i}`
@@ -60,7 +61,7 @@ export default test<Act, State, { memo: typeof memo }>({
   state: () => ({ owners: {}, values: {} }),
   choices: (w): Choice<Act>[] =>
     KEYS.flatMap((key) => [
-      ...([["alice"], ["bob"], ["alice", "bob"], ["alice", "alice"]] as Token[][]).map((tokens) =>
+      ...RACES.map((tokens) =>
         choice<Act>({ op: "write", key, tokens, value: `v${w.step}` }, 2),
       ),
       choice<Act>({ op: "expire", key }),
@@ -73,9 +74,10 @@ export default test<Act, State, { memo: typeof memo }>({
     w.hosts.memo.send(a)
   },
   reply(w, sent, raw) {
-    const a = sent.action as Act
+    const a = sent.action
     if (a.op === "expire") return
     const { owners, values } = w.state
+    // SAFETY: the reply is what the host's act returned.
     const reply = raw as Reply
     const winners = a.tokens.filter((_, i) => reply[i].ok)
     assert(winners.length > 0 || !a.tokens.includes(owners[a.key]), "the owner can always write")

@@ -68,11 +68,11 @@ propTest("an owner and a repository are each one piece of the URL", property(nam
   expect(urls).toEqual([`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/stargazers/history?per_page=30&page=1`])
 }))
 
-const damage = gen.constantFrom<(weeks: Week[], at: number) => unknown>(
+const damage = gen.constantFrom<(weeks: Week[], at: number) => object>(
   (weeks, at) => weeks.with(at, { ...weeks[at], total: -1 }),
   (weeks, at) => weeks.with(at, { ...weeks[at], total: weeks[at].total + 1 }),
   (weeks, at) => weeks.with(at, { ...weeks[at], days: [] }),
-  (weeks, at) => weeks.with(at, { ...weeks[at], week: "bad" as never }),
+  (weeks, at) => weeks.with(at, { ...weeks[at], week: NaN }),
   (weeks, at) => weeks.toSpliced(at, 0, weeks[at]),
   (weeks) => weeks.toReversed(),
   (weeks) => ({ weeks }),

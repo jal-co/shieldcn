@@ -19,24 +19,24 @@ const dark = gen.constantFrom(...DARK_INKS)
 const light = gen.constantFrom(...LIGHT_INKS)
 const color = gen.constantFrom(...COLORS)
 const prop = gen.constantFrom("fill", "stroke", "stop-color")
-const shape = (ink: typeof color) => gen.record({ prop, ink })
+const drawing = (ink: typeof color) => gen.record({ prop, ink })
 
-type Shape = { prop: string; ink: string }
-const draw = (shapes: Shape[]) =>
-  `<svg viewBox="0 0 24 24">${shapes.map((s) => `<path ${s.prop}="${s.ink}" d="M1 1"/>`).join("")}</svg>`
+type Drawing = { prop: string; ink: string }
+const draw = (drawings: Drawing[]) =>
+  `<svg viewBox="0 0 24 24">${drawings.map((s) => `<path ${s.prop}="${s.ink}" d="M1 1"/>`).join("")}</svg>`
 
 propTest(
   "ink that would vanish is flipped and every other color is kept",
   property(
-    gen.array(gen.oneOf(shape(dark), shape(light), shape(color), shape(gen.constantFrom("none"))), { minLength: 1, maxLength: 5 }),
+    gen.array(gen.oneOf(drawing(dark), drawing(light), drawing(color), drawing(gen.constantFrom("none"))), { minLength: 1, maxLength: 5 }),
     gen.constantFrom("to-light", "to-dark"),
-    (shapes, target) => {
+    (drawings, target) => {
       const [vanishing, flipped] = target === "to-light" ? [DARK_INKS, "#ffffff"] : [LIGHT_INKS, "#000000"]
-      const affected = shapes.some((s) => vanishing.includes(s.ink))
-      const expected = draw(shapes.map((s) => (vanishing.includes(s.ink) ? { ...s, ink: flipped } : s)))
-      const inkless = shapes.every((s) => s.ink === "none")
-      if (affected) expect(recolorSvgForOppositeMode(draw(shapes), target)).toBe(expected)
-      else if (!inkless) expect(recolorSvgForOppositeMode(draw(shapes), target)).toBeNull()
+      const affected = drawings.some((s) => vanishing.includes(s.ink))
+      const expected = draw(drawings.map((s) => (vanishing.includes(s.ink) ? { ...s, ink: flipped } : s)))
+      const inkless = drawings.every((s) => s.ink === "none")
+      if (affected) expect(recolorSvgForOppositeMode(draw(drawings), target)).toBe(expected)
+      else if (!inkless) expect(recolorSvgForOppositeMode(draw(drawings), target)).toBeNull()
     },
   ),
 )

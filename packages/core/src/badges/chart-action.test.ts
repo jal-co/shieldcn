@@ -31,12 +31,14 @@ afterAll(() => {
 })
 
 interface Commit { chart: string; parents: string[]; message: string }
+interface Commits { [sha: string]: Commit }
+interface Refs { [branch: string]: string }
 interface Pull { number: number; open: boolean }
 
 /** A repository on GitHub. A commit's tree is only its chart: nothing else changes here. */
 class FakeGitHub {
-  commits: Record<string, Commit> = { c0: { chart: "none", parents: [], message: "init" } }
-  refs: Record<string, string> = { main: "c0" }
+  commits: Commits = { c0: { chart: "none", parents: [], message: "init" } }
+  refs: Refs = { main: "c0" }
   pulls: Pull[] = []
   requests: { method: string; path: string }[] = []
 

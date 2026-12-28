@@ -30,19 +30,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const PROVIDERS: Record<string, { call: (name: string) => Promise<BadgeData | null>; body: unknown }> = {
+const PROVIDERS = new Map<string, { call: (name: string) => Promise<BadgeData | null>; body: unknown }>(Object.entries({
   npm: { call: getNpmVersion, body: { version: "1.0.0" } },
   pypi: { call: getPyPIVersion, body: { info: { version: "1.0.0" } } },
-  reddit: { call: (name) => getRedditKarma(name, "karma"), body: { data: { link_karma: 1, comment_karma: 1 } } },
+  reddit: { call: (name: string) => getRedditKarma(name, "karma"), body: { data: { link_karma: 1, comment_karma: 1 } } },
   hackernews: { call: getHNKarma, body: { karma: 42 } },
-  github: { call: (name) => getGitHubStars(name, "repo"), body: { stargazers_count: 5 } },
-  weblate: { call: (name) => getWeblateTranslation("weblate.example.com", name, name), body: { translated_percent: 50 } },
+  github: { call: (name: string) => getGitHubStars(name, "repo"), body: { stargazers_count: 5 } },
+  weblate: { call: (name: string) => getWeblateTranslation("weblate.example.com", name, name), body: { translated_percent: 50 } },
   // A slash separates a Docker namespace from its image, so it isn't part of a name.
-  docker: { call: (name) => getDockerPulls(`${name.replaceAll("/", "")}/image`), body: { pull_count: 1 } },
-}
+  docker: { call: (name: string) => getDockerPulls(`${name.replaceAll("/", "")}/image`), body: { pull_count: 1 } },
+}))
 
 /** What a URL is made of, without its values. */
-function shape(raw: string) {
+function outline(raw: string) {
   const url = new URL(raw)
   return { origin: url.origin, segments: url.pathname.split("/").length, params: [...url.searchParams.keys()], hash: url.hash }
 }
@@ -50,10 +50,10 @@ function shape(raw: string) {
 let run = 0
 
 propTest("a name can't change where an upstream request or a link goes", property(
-  gen.constantFrom(...Object.keys(PROVIDERS)),
+  gen.constantFrom(...PROVIDERS.keys()),
   gen.stringOf(gen.constantFrom(..."ab/?&=#%+ .:@\\\""), { minLength: 1, maxLength: 12 }),
   async (provider, hostile) => {
-    const { call, body } = PROVIDERS[provider]
+    const { call, body } = PROVIDERS.get(provider)!
     const ask = async (name: string) => {
       vi.setSystemTime(hour++ * 3600_000)
       const urls: string[] = []
@@ -63,7 +63,7 @@ propTest("a name can't change where an upstream request or a link goes", propert
       })
       const badge = await call(name)
       expect(urls, "the upstream was asked").not.toEqual([])
-      return [...urls, ...(badge?.link ? [badge.link] : [])].map(shape)
+      return [...urls, ...(badge?.link ? [badge.link] : [])].map(outline)
     }
     const id = run++
     expect(await ask(`x${id}${hostile}z`)).toEqual(await ask(`y${id}z`))

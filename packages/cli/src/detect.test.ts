@@ -29,25 +29,24 @@ const WAYS_TO_WRITE_A_REPO = {
   "deep link": (o: string, r: string) => `https://github.com/${o}/${r}/tree/main/src`,
   query: (o: string, r: string) => `https://github.com/${o}/${r}?tab=readme#top`,
 }
-type Way = keyof typeof WAYS_TO_WRITE_A_REPO
 
 propTest(
   "parseGithubUrl finds the same repository however it is written",
   property(
     owner,
     repo,
-    gen.constantFrom(...(Object.keys(WAYS_TO_WRITE_A_REPO) as Way[])),
+    gen.constantFrom(...Object.entries(WAYS_TO_WRITE_A_REPO)),
     gen.constantFrom("", " ", "\n"),
-    (o, r, way, padding) => {
-      expect(parseGithubUrl(padding + WAYS_TO_WRITE_A_REPO[way](o, r) + padding)).toEqual({
+    (o, r, [, write], padding) => {
+      expect(parseGithubUrl(padding + write(o, r) + padding)).toEqual({
         owner: o,
         repo: r,
         url: `https://github.com/${o}/${r}`,
       })
     },
   )
-    .example(["facebook", "react", "shorthand", ""])
-    .example(["vercel", "next.js", "https .git", ""]),
+    .example(["facebook", "react", ["shorthand", WAYS_TO_WRITE_A_REPO["shorthand"]], ""])
+    .example(["vercel", "next.js", ["https .git", WAYS_TO_WRITE_A_REPO["https .git"]], ""]),
 )
 
 propTest(

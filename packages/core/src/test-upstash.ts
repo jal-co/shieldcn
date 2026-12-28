@@ -53,16 +53,19 @@ export function startUpstash({ down = false } = {}): void {
     }
   }
 
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const answerRequest: typeof fetch = async (input, init) => {
     const url = String(input)
     if (!url.startsWith(URL_)) throw new Error(`unexpected request to ${url}`)
     if (down) return Response.json({ error: "down" }, { status: 500 })
     const base64 = new Headers(init?.headers).get("upstash-encoding") === "base64"
     const answer = (command: Command) => {
       const result = run(command)
-      return { result: base64 && typeof result === "string" && result !== "OK" ? Buffer.from(result).toString("base64") : result }
+      const isStored = String(command[0]).toLowerCase() === "get" && result !== null
+      return { result: base64 && isStored ? Buffer.from(String(result)).toString("base64") : result }
     }
-    const body = JSON.parse(String(init?.body)) as Command | Command[]
-    return Response.json(Array.isArray(body[0]) ? (body as Command[]).map(answer) : answer(body as Command))
-  }) as typeof fetch
+    const body: Command | Command[] = JSON.parse(String(init?.body))
+    const isPipeline = (sent: Command | Command[]): sent is Command[] => Array.isArray(sent[0])
+    return Response.json(isPipeline(body) ? body.map(answer) : answer(body))
+  }
+  globalThis.fetch = answerRequest
 }

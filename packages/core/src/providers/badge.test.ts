@@ -51,8 +51,7 @@ propTest("single dashes left inside a message stay in it", property(
 
 propTest("any text at all parses to a badge", property(gen.string({ maxLength: 30, charset: "ascii_printable" }), (content) => {
   const badge = parseStaticBadgeContent(content)
-  expect([typeof badge.label, typeof badge.value]).toEqual(["string", "string"])
-  expect(["string", "undefined"]).toContain(typeof badge.color)
+  expect(badge).toEqual({ label: expect.any(String), value: expect.any(String), color: badge.color && expect.any(String) })
 }).example(["bad%-value-green"]).example([""]).example(["build-constructor"]))
 
 const code = gen.constantFrom(...listFlagCodes())
@@ -88,7 +87,7 @@ const found = gen.oneOf<unknown>([
 
 propTest("a dynamic badge shows the value its query finds", property(found, affix, affix, gen.constantFrom("", "ver"), async (value, prefix, suffix, label) => {
   vi.stubGlobal("fetch", async () => Response.json({ nested: { value } }))
-  const shown = typeof value === "object" && value !== null ? JSON.stringify(value) : String(value)
+  const shown = value instanceof Object ? JSON.stringify(value) : String(value)
   expect(await getDynamicJsonBadge(jsonParams("$.nested.value", { prefix, suffix, label }))).toEqual({
     label: label || "custom",
     value: `${prefix}${shown}${suffix}`,

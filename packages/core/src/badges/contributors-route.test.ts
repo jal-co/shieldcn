@@ -71,13 +71,14 @@ propTest("a repository with nobody to show is a calm card, not a red badge", pro
   ),
   async ([owner, list]) => {
     stubGitHub(list)
-    const repo = `${owner}/none${run++}`
+    const name = `none${run++}`
+    const repo = `${owner}/${name}`
     const svg = await getSvg(`/contributors/${repo}.svg`)
     expect(svg).toContain("No contributors to show")
     expect(svg.toLowerCase()).not.toContain("#dc2626")
     expect((await get(`/contributors/${repo}.json`)).status).toBe(404)
     // A failure mustn't look like an empty list, or it would replace the last good one.
-    expect(await getGitHubContributorsList(...(repo.split("/") as [string, string]))).toBeNull()
+    expect(await getGitHubContributorsList(owner, name)).toBeNull()
   },
 ).withOptions({ maxRuns: 15 }))
 

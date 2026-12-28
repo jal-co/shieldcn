@@ -24,15 +24,15 @@ vi.mock("../db", () => ({
 import { formatCount } from "../format"
 import { get, getSvg } from "../test-route"
 
-const COUNTERS: Record<string, string> = {
+const COUNTERS = new Map(Object.entries({
   "/views/repo/ana/one": "views",
   "/views/repo/ana/two": "views",
   "/views/user/ana": "profile views",
   "/views/user/ana/repos": "repo views",
-}
+}))
 const look = gen.record({
-  path: gen.constantFrom(...Object.keys(COUNTERS)),
-  base: gen.option(gen.oneOf<string | number>([gen.int({ min: -5, max: 5000 }), gen.constantFrom("x", "")]), { nil: null }),
+  path: gen.constantFrom(...COUNTERS.keys()),
+  base: gen.oneOf(gen.int({ min: -5, max: 5000 }).map(String), gen.constantFrom("x", "", null)),
   down: gen.frequency([[5, gen.constant(false)], [1, gen.constant(true)]]),
 })
 
@@ -43,13 +43,13 @@ propTest("every look adds one to its own counter", property(gen.array(look, { mi
     db.down = down
     const res = await get(`${path}.json${base === null ? "" : `?base=${base}`}`)
     if (!down) seen[path] = (seen[path] ?? 0) + 1
-    const offset = typeof base === "number" && base > 0 ? base : 0
+    const offset = Math.max(0, Number(base) || 0)
     expect(res.status).toBe(200)
-    expect(await res.json()).toMatchObject({ label: COUNTERS[path], value: down ? "—" : formatCount(seen[path] + offset), noStore: true })
+    expect(await res.json()).toMatchObject({ label: COUNTERS.get(path), value: down ? "—" : formatCount(seen[path] + offset), noStore: true })
   }
 }))
 
-propTest("a counter's image is never cached, even without its database", property(gen.constantFrom(...Object.keys(COUNTERS)), gen.bool(), async (path, down) => {
+propTest("a counter's image is never cached, even without its database", property(gen.constantFrom(...COUNTERS.keys()), gen.bool(), async (path, down) => {
   db.down = down
   await getSvg(`${path}.svg`)
   expect((await get(`${path}.svg`)).headers.get("Cache-Control")).toContain("no-store")

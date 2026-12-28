@@ -36,7 +36,7 @@ propTest("a group over the limit is still an image, cached briefly", property(ge
 propTest("an unknown style draws the default one", property(
   gen.array(badge, { minLength: 1, maxLength: 3 }), gen.stringOf(gen.constantFrom(..."abcxyz"), { minLength: 1, maxLength: 8 }),
   async (badges, style, cx) => {
-    cx.assume(!(ALL_VARIANTS as readonly string[]).includes(style))
+    cx.assume(!ALL_VARIANTS.some((v) => v === style))
     const path = `${pathOf(badges)}.svg`
     expect(await getSvg(`${path}?style=${style}`)).toBe(await getSvg(path))
     expect(await getSvg(`${path}?style=outline`)).not.toBe(await getSvg(path))

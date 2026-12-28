@@ -167,10 +167,11 @@ propTest(
     const url = new URL(buildGroupUrl({ ...group, badges: [...group.badges, makeBadgeItem({ path: blank })] }, BASE)!)
     const paths = group.badges.map((b) => b.state.path.slice(1, -".svg".length))
     expect(url.pathname).toBe(`/group/${paths.join("+")}.${group.format}`)
-    const defaults = { variant: "default", size: "sm", theme: "_none", font: "inter", mode: "dark" }
-    const said = Object.entries(defaults).filter(([key, value]) => group[key as keyof typeof defaults] !== value)
+    const defaults = new Map(Object.entries({ variant: "default", size: "sm", theme: "_none", font: "inter", mode: "dark" }))
+    const { variant, size, theme, font, mode } = group
+    const said = Object.entries({ variant, size, theme, font, mode }).filter(([key, value]) => defaults.get(key) !== value)
     expect(Object.fromEntries(url.searchParams)).toEqual(
-      Object.fromEntries(said.map(([key]) => [key, group[key as keyof typeof defaults]])),
+      Object.fromEntries(said),
     )
     expect(buildGroupUrl({ ...group, badges: [makeBadgeItem({ path: blank })] }, BASE)).toBeNull()
   }),
@@ -250,10 +251,11 @@ propTest(
 propTest(
   "a badge saved before a setting existed gets its default and renders the same",
   property(badgesBlock, gen.array(gen.constantFrom("brand", "gradient", "linkUrl", "labelOpacity"), { maxLength: 3 }), (row, missing) => {
-    const strip = (item: BadgeItem) => ({
-      ...item,
-      state: Object.fromEntries(Object.entries(item.state).filter(([key]) => !missing.includes(key as "brand"))) as unknown as BadgeItem["state"],
-    })
+    const strip = (item: BadgeItem): BadgeItem => {
+      const old = structuredClone(item)
+      for (const key of missing) Reflect.deleteProperty(old.state, key)
+      return old
+    }
     const [normalized] = normalizeBlocks([{ ...row, badges: row.badges.map(strip) }])
     const defaulted = row.badges.map((b) => ({ ...b, state: { ...b.state, ...Object.fromEntries(missing.map((key) => [key, ""])) } }))
     expect(normalized).toEqual({ ...row, badges: defaulted })

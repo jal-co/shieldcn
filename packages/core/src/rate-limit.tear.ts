@@ -27,7 +27,8 @@ const limiterHost = host<Limiter, Call, Reply, null>({
     startUpstash({ down: setup === "redis down" })
     for (const key of Object.keys(UPSTASH_ENV)) delete process.env[key]
     if (setup !== "memory") Object.assign(process.env, UPSTASH_ENV)
-    return (await import(`./rate-limit?trial=${trial++}`)) as Limiter
+    const limiter: Limiter = await import(`./rate-limit?trial=${trial++}`)
+    return limiter
   },
   act: (limiter, { bucket, client }) => limiter.checkRateLimit(bucket, client, { max: MAX, windowMs: WINDOW_MS }),
   observe: () => null,
@@ -49,6 +50,7 @@ export default test<Act, State, { limiter: typeof limiterHost }>({
     choice<Act>({ limiter: { bucket: "memo", client: "1.1.1.1" } }, 4),
     choice<Act>({ limiter: { bucket: "memo", client: "2.2.2.2" } }, 2),
     choice<Act>({ limiter: { bucket: "gen", client: "1.1.1.1" } }, 2),
+    // SAFETY: this is the action env.advance builds.
     ...[1, 400, WINDOW_MS].map((ms) => choice<Act>(env.advance(ms) as Act)),
   ],
   act(w, a) {
@@ -59,7 +61,8 @@ export default test<Act, State, { limiter: typeof limiterHost }>({
     }
   },
   reply(w, sent, raw) {
-    const { bucket, client } = sent.action as Call
+    const { bucket, client } = sent.action
+    // SAFETY: the reply is what the host's act returned.
     const { allowed, remaining, resetMs } = raw as Reply
     const { now, windows } = w.state
     const key = `${bucket}:${client}`

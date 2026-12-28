@@ -15,10 +15,11 @@ vi.mock("../providers/memo", () => ({ upsertMemoBadge: upsert, getMemoBadge: vi.
 
 import { handleBadgePUT } from "../route-handler"
 
-const put = (slug: string[], ip: string, authorization?: string) =>
-  handleBadgePUT(new Request(`https://x.dev/${slug.join("/")}`, {
-    method: "PUT", headers: { "x-forwarded-for": ip, ...(authorization === undefined ? {} : { authorization }) },
-  }), slug)
+function put(slug: string[], ip: string, authorization?: string) {
+  const headers = new Headers({ "x-forwarded-for": ip })
+  if (authorization !== undefined) headers.set("authorization", authorization)
+  return handleBadgePUT(new Request(`https://x.dev/${slug.join("/")}`, { method: "PUT", headers }), slug)
+}
 
 // Writes are limited by address, so each run comes from its own.
 let run = 0

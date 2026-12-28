@@ -30,7 +30,8 @@ const tokens = host<App, Act, string | null, Snap>({
     process.env.GITHUB_TOKEN = FALLBACK
     const db = await openTestSchema("shieldcn_tear_tokens")
     await db.query("TRUNCATE github_tokens")
-    return { db, pool: (await import(`./token-pool?trial=${trial++}`)) as TokenPool }
+    const pool: TokenPool = await import(`./token-pool?trial=${trial++}`)
+    return { db, pool }
   },
   async act({ pool, db }, a) {
     if (a.op === "pick") return (await pool.pickToken()) ?? null
@@ -85,9 +86,9 @@ export default test<Act, State, { tokens: typeof tokens }>({
     w.hosts.tokens.send(a)
   },
   reply(w, sent, picked) {
-    if ((sent.action as Act).op !== "pick") return
+    if (sent.action.op !== "pick") return
     const valid = Object.values(w.state.donated).filter((d) => d.valid).map((d) => d.token)
-    assert(picked === FALLBACK || valid.includes(picked as string), "only a valid donated token is handed out", `${picked} isn't in the pool`)
+    assert(picked === FALLBACK || valid.some((token) => token === picked), "only a valid donated token is handed out", `${picked} isn't in the pool`)
     if (w.state.changed && valid.length > 0) assert(picked !== FALLBACK, "the pool is used while it has a token")
     w.state.changed = false
   },

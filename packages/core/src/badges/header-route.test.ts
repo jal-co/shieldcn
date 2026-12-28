@@ -29,7 +29,7 @@ propTest("a header shows its text, and describes itself as JSON", property(path,
 
 const dimension = gen.option(gen.int({ min: -50, max: 5000 }), { nil: undefined })
 
-propTest("a header is the size asked for, within limits", property(gen.constantFrom(...Object.keys(SIZES) as (keyof typeof SIZES)[]), dimension, dimension, async (size, width, height) => {
+propTest("a header is the size asked for, within limits", property(gen.constantFrom("banner", "wide", "social", "square"), dimension, dimension, async (size, width, height) => {
   const query = new URLSearchParams({ size })
   if (width !== undefined) query.set("width", String(width))
   if (height !== undefined) query.set("height", String(height))

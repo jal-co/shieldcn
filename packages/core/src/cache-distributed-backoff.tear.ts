@@ -36,8 +36,8 @@ const servers = host<App, Call, Reply, null>({
     const app: App = {
       alerts: 0,
       instances: {
-        a: (await import(`./cache?server=a${id}`)) as Cache,
-        b: (await import(`./cache?server=b${id}`)) as Cache,
+        a: await import(`./cache?server=a${id}`),
+        b: await import(`./cache?server=b${id}`),
       },
     }
     for (const cache of Object.values(app.instances)) cache.setProviderAlertCallback(() => app.alerts++)
@@ -75,6 +75,7 @@ export default test<Act, State, { servers: typeof servers }>({
       choice<Act>({ servers: { op: "limited", on } }, 2),
       choice<Act>({ servers: { op: "recovered", on } }),
     ]),
+    // SAFETY: this is the action env.advance builds.
     ...[5_000, 16_000, LONGEST_MS + 1000].map((ms) => choice<Act>(env.advance(ms) as Act)),
   ],
   act(w, a) {
@@ -85,7 +86,8 @@ export default test<Act, State, { servers: typeof servers }>({
     }
   },
   reply(w, sent, raw) {
-    const { op, on } = sent.action as Call
+    const { op, on } = sent.action
+    // SAFETY: the reply is what the host's act returned.
     const { backedOff, alerts } = raw as Reply
     const s = w.state
     const known = s.limits.filter((l) => isShared(w.seed) || l.on === on)

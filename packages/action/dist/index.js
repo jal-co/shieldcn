@@ -162,6 +162,7 @@ var themes = {
     border: "#10b981"
   }
 };
+var DEFAULT_THEME = "zinc";
 var NAMED_COLORS = {
   brightgreen: "44cc11",
   green: "16a34a",
@@ -198,6 +199,12 @@ function resolveColor(color) {
   if (!/^([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(hex)) return void 0;
   if (hex.length <= 4) return hex.split("").map((c) => c + c).join("");
   return hex;
+}
+function resolveTheme(name) {
+  if (name && Object.hasOwn(themes, name)) {
+    return themes[name];
+  }
+  return themes[DEFAULT_THEME];
 }
 
 // ../core/src/badges/svg-text-utils.ts
@@ -257,7 +264,7 @@ var DEFAULT_ACCENT = "#3b82f6";
 function resolveAccent(theme, color) {
   const c = resolveColor(color);
   if (c) return `#${c}`;
-  if (theme && Object.hasOwn(themes, theme)) return themes[theme].border;
+  if (theme && Object.hasOwn(themes, theme)) return resolveTheme(theme).border;
   return DEFAULT_ACCENT;
 }
 function rgba(hex, alpha) {
