@@ -1,6 +1,6 @@
 {
   "name": "shieldcn-cli",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Generate beautiful README badges from your terminal. Scans your repo, detects your stack, and outputs copy-paste markdown.",
   "type": "module",
   "bin": {

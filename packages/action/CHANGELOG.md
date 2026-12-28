@@ -1,3 +1,17 @@
+## @shieldcn/action@1.2.0
+
+### The starchart action is deprecated
+
+GitHub's star history API made hosted charts work again, so you no longer need
+an Action to have one. `v1` keeps working but gets no more updates, and each run
+now shows a warning. See
+[how to switch](https://shieldcn.dev/docs/charts/star-history) to a hosted
+chart. Hosted charts only cover public repositories: if yours is private, stay
+on `v1`.
+
+Also, `theme` and `color` values such as `constructor` are now ignored instead
+of being treated as real names.
+
 ## @shieldcn/action@1.1.0
 
 ### Privacy-safe star history and chart pull requests
