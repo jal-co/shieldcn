@@ -54,6 +54,8 @@ interface ImgRef {
   link?: string
   width?: string
   themeAware: boolean
+  /** Every image a <picture> offers. */
+  sources?: string[]
 }
 
 // ---------------------------------------------------------------------------
@@ -298,10 +300,21 @@ function contributorsStateFromUrl(u: URL): ContributorsState {
 // Image refs → blocks (groups adjacent badges into one Badges block)
 // ---------------------------------------------------------------------------
 
-/** An image block has one source and a badges block one theme setting, so not every mix of pictures fits. */
+/** An image's URL without the mode, which a theme-aware block sets itself. */
+function withoutMode(src: string, baseUrl: string): string {
+  const u = toUrl(src, baseUrl)
+  u?.searchParams.delete("mode")
+  return u?.href ?? src
+}
+
+/**
+ * An image block has one source, a badges block one theme setting, and a theme-aware block one image
+ * that only changes mode, so not every picture fits.
+ */
 function blocksKeepThemes(refs: ImgRef[], baseUrl: string): boolean {
   const themed = (kind: ImgKind) => refs.filter(ref => classifyUrl(ref.src, baseUrl) === kind).map(ref => ref.themeAware)
-  return !themed("image").includes(true) && new Set(themed("badge")).size < 2
+  const oneImage = refs.every(ref => new Set(ref.sources?.map(src => withoutMode(src, baseUrl))).size < 2)
+  return oneImage && !themed("image").includes(true) && new Set(themed("badge")).size < 2
 }
 
 function blocksFromImageRefs(refs: ImgRef[], align: Alignment, baseUrl: string): Block[] {
@@ -367,6 +380,9 @@ function imageRefsFromHtml(html: string): { refs: ImgRef[]; align: Alignment } {
       link: el.closest("a")?.getAttribute("href") || undefined,
       width: isPicture ? undefined : img?.getAttribute("width") || undefined,
       themeAware: isPicture,
+      sources: isPicture
+        ? [...el.querySelectorAll("source, img")].map(s => s.getAttribute(s.matches("img") ? "src" : "srcset") || "").filter(Boolean)
+        : undefined,
     })
   })
 

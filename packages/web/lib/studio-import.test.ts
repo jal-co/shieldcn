@@ -91,6 +91,9 @@ propTest(
     '<img src="/npm/react.svg"><br><img src="/npm/zod.svg">',
     '<img src="/npm/react.svg">\\\n<img src="/npm/zod.svg">',
     picture("https://example.com/dark.png", "https://example.com/light.png"),
+    picture("/npm/react.svg?mode=dark", "/npm/zod.svg?mode=light"),
+    picture("/npm/react.svg?mode=dark&color=red", "/npm/react.svg?mode=light&color=blue"),
+    picture("/header/surface.svg?title=a&mode=dark", "/header/surface.svg?title=b&mode=light"),
     `<p align="center">\n  ${picture("https://example.com/dark.png", "https://example.com/light.png")}\n</p>`,
   ), (md) => {
     expect(markdownToDocument(md, BASE)).toMatchObject([{ type: "markdown", content: md }])
