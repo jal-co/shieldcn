@@ -289,7 +289,7 @@ export const categories: Category[] = [
     description: "Logo-first badges for tech stack sections and integration grids.",
     icons: [
       dynamicBadge("Java", "brand badge", "/badge/Java-ED8B00.svg?logo=ri:FaJava&logoColor=fff&variant=branded", "Branded Java badge using the Java icon. Best for stack rows and JVM project READMEs."),
-      dynamicBadge("Blood", "brand badge", "/badge/Blood-DC1F3A.svg?logo=blood&logoColor=fff&variant=branded", "Branded Blood badge using the Blood logo. Best for stack rows and Blood project READMEs."),
+      dynamicBadge("Written in Blood", "brand badge", "/badge/written%20in-Blood-DC1F3A.svg?logo=blood&logoColor=fff&variant=branded", "Branded badge for projects written in the Blood programming language."),
     ],
   },
   {
