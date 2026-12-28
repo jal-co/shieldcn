@@ -298,6 +298,12 @@ function contributorsStateFromUrl(u: URL): ContributorsState {
 // Image refs → blocks (groups adjacent badges into one Badges block)
 // ---------------------------------------------------------------------------
 
+/** An image block has one source and a badges block one theme setting, so not every mix of pictures fits. */
+function blocksKeepThemes(refs: ImgRef[], baseUrl: string): boolean {
+  const themed = (kind: ImgKind) => refs.filter(ref => classifyUrl(ref.src, baseUrl) === kind).map(ref => ref.themeAware)
+  return !themed("image").includes(true) && new Set(themed("badge")).size < 2
+}
+
 function blocksFromImageRefs(refs: ImgRef[], align: Alignment, baseUrl: string): Block[] {
   const out: Block[] = []
   let badges: BadgeItem[] = []
@@ -471,9 +477,7 @@ export function markdownToDocument(md: string, baseUrl: string): Block[] {
     } else if (node.type === "html" || (node.type === "paragraph" && isInlineHtml(node))) {
       const html = node.position ? md.slice(node.position.start.offset, node.position.end.offset) : node.value ?? ""
       const { refs, align } = imageRefsFromHtml(html)
-      // An image block holds one source, so a picture of someone else's images stays Markdown.
-      const fits = !refs.some(ref => ref.themeAware && classifyUrl(ref.src, baseUrl) === "image")
-      special = refs.length && fits ? blocksFromImageRefs(refs, align, baseUrl) : null
+      special = refs.length && blocksKeepThemes(refs, baseUrl) ? blocksFromImageRefs(refs, align, baseUrl) : null
     } else if (node.type === "paragraph") {
       const refs = imageRefsFromParagraph(node)
       special = refs ? blocksFromImageRefs(refs, "left", baseUrl) : null

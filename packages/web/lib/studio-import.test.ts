@@ -98,11 +98,24 @@ propTest(
 )
 
 propTest(
-  "pictures and plain images keep their order",
+  "a row of badges keeps its order, and stays Markdown when only some follow the theme",
   property(gen.array(gen.tuple(gen.constantFrom("react", "zod", "next"), gen.bool()), { minLength: 1, maxLength: 5 }), gen.bool(), (images, wrapped) => {
-    const html = images.map(([name, dark]) => (dark ? picture(`/npm/${name}.svg?mode=dark`, `/npm/${name}.svg?mode=light`) : `<img src="/npm/${name}.svg">`)).join("\n")
+    const html = images.map(([name, themed]) => (themed ? picture(`/npm/${name}.svg?mode=dark`, `/npm/${name}.svg?mode=light`) : `<img src="/npm/${name}.svg">`)).join("\n")
+    const md = wrapped ? `<p>\n${html}\n</p>` : html
+    const themed = images.filter(([, t]) => t).length
     const badges = images.map(([name]) => ({ state: { path: `/npm/${name}.svg` } }))
-    expect(markdownToDocument(wrapped ? `<p>\n${html}\n</p>` : html, BASE)).toMatchObject([{ type: "badges", badges }])
+    const row = { type: "badges", badges, themeAware: themed > 0 || undefined }
+    expect(markdownToDocument(md, BASE)).toMatchObject([themed > 0 && themed < images.length ? { type: "markdown", content: md } : row])
+  }),
+)
+
+propTest(
+  "a picture and another kind of image keep their order",
+  property(gen.bool(), (pictureFirst) => {
+    const parts = [picture("/npm/react.svg?mode=dark", "/npm/react.svg?mode=light"), '<img src="https://example.com/logo.png">']
+    const types = ["badges", "image"]
+    const html = (pictureFirst ? parts : parts.toReversed()).join("\n")
+    expect(markdownToDocument(`<p>\n${html}\n</p>`, BASE).map((b) => b.type)).toEqual(pictureFirst ? types : types.toReversed())
   }),
 )
 
