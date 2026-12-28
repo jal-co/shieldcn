@@ -27,7 +27,7 @@ import { parseSvg, decodeSvgDataUri } from "./badges/svg-parser"
 import { normalizeSearchParams } from "./normalize-params"
 import { getBrand, applyBrandToParams, getBrandFont, getBrandAsset, type BrandFontKind } from "./brands"
 import { recordBadgeStat } from "./badge-stats"
-import { parseBadgeSize, type BadgeData, type BadgeConfig, type BadgeStyle } from "./badges/types"
+import { parseBadgeSize, type BadgeData, type BadgeConfig } from "./badges/types"
 import { resolveVariant } from "./badges/validate"
 
 /**
