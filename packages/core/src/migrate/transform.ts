@@ -804,7 +804,7 @@ function mapShieldsParams(
     out.set("variant", "default")
   } else if (style === "for-the-badge") {
     out.set("variant", "default")
-    out.set("size", "default")
+    out.set("size", "md")
   } else if (style === "social") {
     out.set("variant", "secondary")
   }

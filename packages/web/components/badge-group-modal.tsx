@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { ALL_VARIANTS } from "@shieldcn/core/badges/registry"
-import { DEFAULT_BADGE_SIZE } from "@shieldcn/core/badges/types"
+import { DEFAULT_BADGE_SIZE, parseBadgeSize } from "@shieldcn/core/badges/types"
 
 interface BadgeGroupModalProps {
   title: string
@@ -37,7 +37,7 @@ interface BadgeGroupModalProps {
 // Groups apply one variant uniformly across all badges, so every variant is
 // valid. Sourced from the registry (single source of truth) rather than a copy.
 const VARIANTS = [...ALL_VARIANTS]
-const SIZES = ["xs", "sm", "default", "lg"]
+const SIZES = ["xs", "sm", "md", "lg"]
 const THEMES = ["_none", "zinc", "slate", "blue", "green", "rose", "orange", "violet", "purple", "cyan", "emerald"]
 const MODES = ["dark", "light"]
 
@@ -75,7 +75,7 @@ function parseGroupPath(badgePath: string): { segments: string[]; variant: strin
   return {
     segments,
     variant: params.get("variant") ?? "default",
-    size: params.get("size") ?? DEFAULT_BADGE_SIZE,
+    size: parseBadgeSize(params.get("size")),
     theme: params.get("theme") ?? "_none",
     mode: params.get("mode") ?? "dark",
   }
@@ -206,7 +206,7 @@ export function BadgeGroupModal({
     })
   }, [])
 
-  const sizeHeight = { xs: "h-6", sm: "h-8", default: "h-9", lg: "h-10" }[size] || "h-6"
+  const sizeHeight = { xs: "h-6", sm: "h-8", md: "h-9", lg: "h-10" }[size] || "h-6"
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

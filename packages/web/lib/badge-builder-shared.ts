@@ -135,7 +135,7 @@ export function resolveTemplate(preset: BadgePreset, values: Record<string, stri
 // Re-exported from the core registry so the builder/showcase can never drift
 // from what really renders (no phantom variants in dropdowns).
 export { ALL_VARIANTS as VARIANTS, VARIANT_LABELS, allowedVariantsForPath } from "@shieldcn/core/badges/registry"
-export const SIZES = ["xs", "sm", "default", "lg"] as const
+export const SIZES = ["xs", "sm", "md", "lg"] as const
 export const MODES = ["dark", "light"] as const
 export const FONTS = ["inter", "geist", "geist-mono", "jetbrains-mono", "fira-code", "roboto", "space-grotesk"] as const
 export const FORMATS = ["svg", "png"] as const

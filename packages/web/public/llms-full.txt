@@ -461,7 +461,7 @@ Supports `?server=` (default: `matrix.org`).
 | Param | Values | Default |
 |-------|--------|---------|
 | `variant` | `default`, `secondary`, `outline`, `ghost`, `destructive`, `branded` | `default` |
-| `size` | `xs`, `sm`, `default`, `lg` | `xs` |
+| `size` | `xs`, `sm`, `md`, `lg` | `xs` |
 | `mode` | `dark`, `light` | `dark` |
 | `theme` | `zinc`, `slate`, `blue`, `green`, `rose`, `orange`, `violet`, `purple`, `cyan`, `emerald` | — |
 | `font` | `inter`, `geist`, `geist-mono` | `inter` |

@@ -27,7 +27,9 @@ describe("createBadgeHandlers", () => {
     ["", 24],
     ["?size=xs", 24],
     ["?size=sm", 32],
-    ["?size=default", 36],
+    ["?size=md", 36],
+    ["?size=default", 24],
+    ["?size=nope", 24],
     ["?size=lg", 40],
   ])("renders badges and groups with %j at %ipx", async (query, height) => {
     const { GET } = createBadgeHandlers()

@@ -16,7 +16,7 @@ import { DEFAULT_BADGE_SIZE } from "@shieldcn/core/badges/types"
 const ALL_VARIANTS = ["default", "secondary", "outline", "ghost", "destructive", "branded"] as const
 type Variant = (typeof ALL_VARIANTS)[number]
 const MODES = ["dark", "light"] as const
-const SIZES = ["xs", "sm", "default", "lg"] as const
+const SIZES = ["xs", "sm", "md", "lg"] as const
 type Size = (typeof SIZES)[number]
 
 interface BadgeEntry {

@@ -30,7 +30,7 @@ import {
   type GroupBlock,
 } from "@/lib/studio-shared"
 import { BUILDER_DEFAULTS, type BuilderState } from "@/lib/badge-builder-shared"
-import { DEFAULT_BADGE_SIZE } from "@shieldcn/core/badges/types"
+import { parseBadgeSize } from "@shieldcn/core/badges/types"
 import { HEADER_DEFAULTS, type HeaderPreset, type HeaderSize, type HeaderState } from "@/lib/header-builder-shared"
 import { SPONSORS_DEFAULTS, type SponsorsPreset, type SponsorsSize, type SponsorsState } from "@/lib/sponsors-builder-shared"
 import { CONTRIBUTORS_DEFAULTS, type ContributorsPreset, type ContributorsSize, type ContributorsState } from "@/lib/contributors-builder-shared"
@@ -112,7 +112,7 @@ function badgeItemFromUrl(ref: ImgRef, baseUrl: string): BadgeItem {
     path: u.pathname,
     format: fmtOf(u),
     variant: q.get("variant") || "default",
-    size: q.get("size") || DEFAULT_BADGE_SIZE,
+    size: parseBadgeSize(q.get("size")),
     theme: q.get("theme") || "_none",
     mode: q.get("mode") || "dark",
     font: q.get("font") || "inter",
@@ -146,7 +146,7 @@ function groupBlockFromUrl(ref: ImgRef, align: Alignment, baseUrl: string): Grou
     alt: ref.alt || "badge group",
     link: ref.link || undefined,
     variant: q.get("variant") || "secondary",
-    size: q.get("size") || DEFAULT_BADGE_SIZE,
+    size: parseBadgeSize(q.get("size")),
     theme: q.get("theme") || "_none",
     font: q.get("font") || "inter",
     mode: (q.get("mode") as "dark" | "light") || "dark",

@@ -18,7 +18,7 @@ const VARIANTS: Variant[] = [
   "destructive",
   "branded",
 ]
-const SIZES: Size[] = ["xs", "sm", "default", "lg"]
+const SIZES: Size[] = ["xs", "sm", "md", "lg"]
 const MODES: Mode[] = ["dark", "light"]
 const THEMES: Theme[] = [
   "none",

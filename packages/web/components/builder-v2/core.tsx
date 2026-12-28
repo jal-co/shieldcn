@@ -334,7 +334,7 @@ export function BuilderV2Core({
       if (!variantAllowed(v)) continue
       const p = new URLSearchParams()
       if (v !== "default") p.set("variant", v)
-      p.set("size", "default")
+      p.set("size", "md")
       if (v === "branded" && brandedIcon) p.set("logo", brandedIcon)
       else if (v !== "branded") p.set("logo", "false")
       if (s.mode !== "dark") p.set("mode", s.mode)

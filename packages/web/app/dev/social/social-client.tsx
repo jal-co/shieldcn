@@ -25,7 +25,7 @@ import { allBadgePaths } from "@/lib/showcase-data"
 const VARIANTS = ["default", "secondary", "outline", "ghost", "destructive", "branded"] as const
 type Variant = (typeof VARIANTS)[number]
 
-const SIZES = ["xs", "sm", "default", "lg"] as const
+const SIZES = ["xs", "sm", "md", "lg"] as const
 type Size = (typeof SIZES)[number]
 
 const FONTS = ["inter", "geist", "geist-mono", "jetbrains-mono", "fira-code", "roboto", "space-grotesk"] as const

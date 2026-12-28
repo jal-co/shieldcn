@@ -104,7 +104,7 @@ Minimal self-hosted Next.js app published as a Docker image. Badge API only — 
 |-------|--------|---------|
 | `variant` | `default`, `secondary`, `outline`, `ghost`, `destructive`, `branded` | `default` |
 | `font` | `inter`, `geist`, `geist-mono`, `jetbrains-mono`, `fira-code`, `roboto`, `space-grotesk` | `inter` |
-| `size` | `xs`, `sm`, `default`, `lg` | `xs` |
+| `size` | `xs`, `sm`, `md`, `lg` | `xs` |
 | `mode` | `dark`, `light` | `dark` |
 | `theme` | `zinc`, `slate`, `blue`, `green`, `rose`, `orange`, `violet`, `purple`, `cyan`, `emerald` | — |
 | `split` | `true`, `false` | `false` |

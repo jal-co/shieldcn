@@ -10,7 +10,7 @@ export type Variant =
   | 'destructive'
   | 'branded';
 
-export type Size = 'xs' | 'sm' | 'default' | 'lg';
+export type Size = 'xs' | 'sm' | 'md' | 'lg';
 
 export type Mode = 'dark' | 'light';
 

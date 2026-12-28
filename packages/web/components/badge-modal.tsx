@@ -24,7 +24,7 @@ import {
 import { SvgIconUpload } from "@/components/svg-icon-upload"
 import { formatBadgeOutput, isThemeAdaptiveBadgeUrl } from "@/lib/badge-output"
 import { allowedVariantsForPath } from "@shieldcn/core/badges/registry"
-import { DEFAULT_BADGE_SIZE } from "@shieldcn/core/badges/types"
+import { DEFAULT_BADGE_SIZE, parseBadgeSize } from "@shieldcn/core/badges/types"
 
 interface BadgeModalProps {
   title: string
@@ -36,7 +36,7 @@ interface BadgeModalProps {
   onOpenChange: (open: boolean) => void
 }
 
-const SIZES = ["xs", "sm", "default", "lg"]
+const SIZES = ["xs", "sm", "md", "lg"]
 const THEMES = ["_none", "zinc", "slate", "blue", "green", "rose", "orange", "violet", "purple", "cyan", "emerald"]
 const MODES = ["dark", "light"]
 
@@ -120,7 +120,7 @@ export function BadgeModal({
     () => "https://shieldcn.dev",
   )
   const [variant, setVariant] = useState(initialParams.get("variant") ?? "default")
-  const [size, setSize] = useState(initialParams.get("size") ?? DEFAULT_BADGE_SIZE)
+  const [size, setSize] = useState<string>(parseBadgeSize(initialParams.get("size")))
   const [theme, setTheme] = useState(initialParams.get("theme") ?? "_none")
   const { mode: siteMode } = useBadgeMode()
   const [mode, setMode] = useState(initialParams.get("mode") || siteMode)
@@ -147,7 +147,7 @@ export function BadgeModal({
     setSyncKey(nextSyncKey)
     const requested = initialParams.get("variant") ?? "default"
     setVariant((availableVariants as string[]).includes(requested) ? requested : "default")
-    setSize(initialParams.get("size") ?? DEFAULT_BADGE_SIZE)
+    setSize(parseBadgeSize(initialParams.get("size")))
     setTheme(initialParams.get("theme") ?? "_none")
     setMode(initialParams.get("mode") || siteMode)
   }
@@ -208,7 +208,7 @@ export function BadgeModal({
 
   const handleCopy = useCallback(() => copy(formattedOutput), [copy, formattedOutput])
 
-  const sizeHeight = { xs: "h-6", sm: "h-8", default: "h-9", lg: "h-10" }[size] || "h-6"
+  const sizeHeight = { xs: "h-6", sm: "h-8", md: "h-9", lg: "h-10" }[size] || "h-6"
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

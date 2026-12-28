@@ -18,10 +18,15 @@
 export type BadgeStyle = "default" | "secondary" | "outline" | "ghost" | "destructive" | "branded"
 
 /** Badge size presets (maps to shadcn Button size). */
-export type BadgeSize = "xs" | "sm" | "default" | "lg"
+export type BadgeSize = "xs" | "sm" | "md" | "lg"
 
 /** Size a badge renders at when its URL sets none. */
 export const DEFAULT_BADGE_SIZE: BadgeSize = "xs"
+
+/** Read a `size` value. Anything that isn't a preset, `default` included, is the default size. */
+export function parseBadgeSize(size: string | null | undefined): BadgeSize {
+  return size === "xs" || size === "sm" || size === "md" || size === "lg" ? size : DEFAULT_BADGE_SIZE
+}
 
 /** Resolved hex color values for a badge. */
 export interface ResolvedColors {

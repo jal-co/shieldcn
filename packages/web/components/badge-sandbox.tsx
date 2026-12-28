@@ -206,7 +206,7 @@ export function BadgeSandbox({
     )
   }, [formattedOutput])
 
-  const sizeHeight = { xs: "h-6", sm: "h-8", default: "h-9", lg: "h-10" }[size] || "h-6"
+  const sizeHeight = { xs: "h-6", sm: "h-8", md: "h-9", lg: "h-10" }[size] || "h-6"
 
   return (
     <div className="rounded-lg border border-border bg-card overflow-hidden not-prose">
@@ -303,7 +303,7 @@ export function BadgeSandbox({
             <Select value={size} onValueChange={setSize}>
               <SelectTrigger aria-label="Badge size" className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {[["xs","xs (24px)"],["sm","sm (32px)"],["default","default (36px)"],["lg","lg (40px)"]].map(([v,l]) =>
+                {[["xs","xs (24px)"],["sm","sm (32px)"],["md","md (36px)"],["lg","lg (40px)"]].map(([v,l]) =>
                   <SelectItem key={v} value={v}>{l}</SelectItem>
                 )}
               </SelectContent>
