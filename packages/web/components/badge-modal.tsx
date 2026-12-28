@@ -24,6 +24,7 @@ import {
 import { SvgIconUpload } from "@/components/svg-icon-upload"
 import { formatBadgeOutput, isThemeAdaptiveBadgeUrl } from "@/lib/badge-output"
 import { allowedVariantsForPath } from "@shieldcn/core/badges/registry"
+import { DEFAULT_BADGE_SIZE } from "@shieldcn/core/badges/types"
 
 interface BadgeModalProps {
   title: string
@@ -74,7 +75,7 @@ function withStyleParams(
   // default (e.g. theme “auto”) would leave a stale param in the URL.
   if (opts.variant !== "default") url.searchParams.set("variant", opts.variant)
   else url.searchParams.delete("variant")
-  if (opts.size !== "sm") url.searchParams.set("size", opts.size)
+  if (opts.size !== DEFAULT_BADGE_SIZE) url.searchParams.set("size", opts.size)
   else url.searchParams.delete("size")
   if (opts.theme !== "_none") url.searchParams.set("theme", opts.theme)
   else url.searchParams.delete("theme")
@@ -119,7 +120,7 @@ export function BadgeModal({
     () => "https://shieldcn.dev",
   )
   const [variant, setVariant] = useState(initialParams.get("variant") ?? "default")
-  const [size, setSize] = useState(initialParams.get("size") ?? "sm")
+  const [size, setSize] = useState(initialParams.get("size") ?? DEFAULT_BADGE_SIZE)
   const [theme, setTheme] = useState(initialParams.get("theme") ?? "_none")
   const { mode: siteMode } = useBadgeMode()
   const [mode, setMode] = useState(initialParams.get("mode") || siteMode)
@@ -146,7 +147,7 @@ export function BadgeModal({
     setSyncKey(nextSyncKey)
     const requested = initialParams.get("variant") ?? "default"
     setVariant((availableVariants as string[]).includes(requested) ? requested : "default")
-    setSize(initialParams.get("size") ?? "sm")
+    setSize(initialParams.get("size") ?? DEFAULT_BADGE_SIZE)
     setTheme(initialParams.get("theme") ?? "_none")
     setMode(initialParams.get("mode") || siteMode)
   }
@@ -207,7 +208,7 @@ export function BadgeModal({
 
   const handleCopy = useCallback(() => copy(formattedOutput), [copy, formattedOutput])
 
-  const sizeHeight = { xs: "h-6", sm: "h-8", default: "h-9", lg: "h-10" }[size] || "h-8"
+  const sizeHeight = { xs: "h-6", sm: "h-8", default: "h-9", lg: "h-10" }[size] || "h-6"
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

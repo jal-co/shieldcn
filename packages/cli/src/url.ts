@@ -37,7 +37,7 @@ function mergeQuery(
 
   // Only add global overrides when they differ from server defaults
   if (global.variant && global.variant !== "default" && !merged.variant) merged.variant = global.variant
-  if (global.size && global.size !== "sm" && global.size !== "default" && !merged.size) merged.size = global.size
+  if (global.size && global.size !== "xs" && !merged.size) merged.size = global.size
   if (modeOverride) merged.mode = modeOverride
   else if (global.mode && global.mode !== "dark" && !merged.mode) merged.mode = global.mode
   if (global.theme && !merged.theme) merged.theme = global.theme

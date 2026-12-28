@@ -21,6 +21,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { LogoPicker } from "@/components/logo-picker"
 import { SvgIconUpload } from "@/components/svg-icon-upload"
 import { allowedVariantsForPath, VARIANT_LABELS } from "@shieldcn/core/badges/registry"
+import { DEFAULT_BADGE_SIZE } from "@shieldcn/core/badges/types"
 import { useBadgeMode } from "@/lib/use-badge-mode"
 import { formatBadgeOutput } from "@/lib/badge-output"
 
@@ -85,7 +86,7 @@ export function BadgeSandbox({
   // Standard styling params (same for every badge)
   const [imageFormat, setImageFormat] = useState<"png" | "svg">("svg")
   const [variant, setVariant] = useState("default")
-  const [size, setSize] = useState("sm")
+  const [size, setSize] = useState<string>(DEFAULT_BADGE_SIZE)
   // Default the preview mode to the current site theme so transparent-background
   // variants (ghost/outline) stay legible on the theme-following preview surface
   // — a hardcoded "dark" renders light text invisibly on the light docs page.
@@ -155,7 +156,7 @@ export function BadgeSandbox({
     }
     // Standard params
     if (variant !== "default") qp.set("variant", variant)
-    if (size !== "sm") qp.set("size", size)
+    if (size !== DEFAULT_BADGE_SIZE) qp.set("size", size)
     if (mode !== "dark") qp.set("mode", mode)
     if (theme && theme !== "_none") qp.set("theme", theme)
     if (logo) qp.set("logo", logo)
@@ -205,7 +206,7 @@ export function BadgeSandbox({
     )
   }, [formattedOutput])
 
-  const sizeHeight = { xs: "h-6", sm: "h-8", default: "h-9", lg: "h-10" }[size] || "h-8"
+  const sizeHeight = { xs: "h-6", sm: "h-8", default: "h-9", lg: "h-10" }[size] || "h-6"
 
   return (
     <div className="rounded-lg border border-border bg-card overflow-hidden not-prose">

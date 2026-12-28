@@ -59,9 +59,9 @@ export function BadgePreview({ src, alt, description, code }: BadgePreviewProps)
       <div className="flex items-center justify-center bg-muted/30 px-6 py-6">
         {mounted ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={adaptedSrc} alt={alt || "badge preview"} className="h-8" />
+          <img src={adaptedSrc} alt={alt || "badge preview"} className="h-6" />
         ) : (
-          <div className="h-8" />
+          <div className="h-6" />
         )}
       </div>
       {/* Code area */}
@@ -131,9 +131,9 @@ export function BadgePreviewCard({ src, alt, description }: BadgePreviewProps) {
       <div className="flex items-center justify-center bg-muted/30 px-4 py-5">
         {mounted ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={adaptedSrc} alt={alt || "badge preview"} className="h-7" />
+          <img src={adaptedSrc} alt={alt || "badge preview"} className="h-6" />
         ) : (
-          <div className="h-7" />
+          <div className="h-6" />
         )}
       </div>
       <div className="flex items-center gap-2 border-t border-border bg-muted/50 px-3 py-2.5">

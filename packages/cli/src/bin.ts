@@ -158,7 +158,7 @@ const generate = defineCommand({
     // Build global settings
     const global: GlobalSettings = {
       variant: (args.variant as string) || "default",
-      size: (args.size as string) || "sm",
+      size: (args.size as string) || "xs",
       mode: (args.mode as string) || "dark",
       theme: (args.theme as string) || "",
       themeAware: Boolean(args["theme-aware"]),

@@ -20,6 +20,9 @@ export type BadgeStyle = "default" | "secondary" | "outline" | "ghost" | "destru
 /** Badge size presets (maps to shadcn Button size). */
 export type BadgeSize = "xs" | "sm" | "default" | "lg"
 
+/** Size a badge renders at when its URL sets none. */
+export const DEFAULT_BADGE_SIZE: BadgeSize = "xs"
+
 /** Resolved hex color values for a badge. */
 export interface ResolvedColors {
   /** Background color for the label (left) side. */

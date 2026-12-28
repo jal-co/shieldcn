@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { ALL_VARIANTS } from "@shieldcn/core/badges/registry"
+import { DEFAULT_BADGE_SIZE } from "@shieldcn/core/badges/types"
 
 interface BadgeGroupModalProps {
   title: string
@@ -74,7 +75,7 @@ function parseGroupPath(badgePath: string): { segments: string[]; variant: strin
   return {
     segments,
     variant: params.get("variant") ?? "default",
-    size: params.get("size") ?? "sm",
+    size: params.get("size") ?? DEFAULT_BADGE_SIZE,
     theme: params.get("theme") ?? "_none",
     mode: params.get("mode") ?? "dark",
   }
@@ -90,7 +91,7 @@ function buildGroupPath(
   const joined = segments.join("+")
   const params = new URLSearchParams()
   if (opts.variant !== "default") params.set("variant", opts.variant)
-  if (opts.size !== "sm") params.set("size", opts.size)
+  if (opts.size !== DEFAULT_BADGE_SIZE) params.set("size", opts.size)
   if (opts.theme !== "_none") params.set("theme", opts.theme)
   if (opts.mode !== "dark") params.set("mode", opts.mode)
 
@@ -205,7 +206,7 @@ export function BadgeGroupModal({
     })
   }, [])
 
-  const sizeHeight = { xs: "h-6", sm: "h-8", default: "h-9", lg: "h-10" }[size] || "h-8"
+  const sizeHeight = { xs: "h-6", sm: "h-8", default: "h-9", lg: "h-10" }[size] || "h-6"
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

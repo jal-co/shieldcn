@@ -27,7 +27,7 @@ import { parseSvg, decodeSvgDataUri } from "./badges/svg-parser"
 import { normalizeSearchParams } from "./normalize-params"
 import { getBrand, applyBrandToParams, getBrandFont, getBrandAsset, type BrandFontKind } from "./brands"
 import { recordBadgeStat } from "./badge-stats"
-import type { BadgeData, BadgeConfig, BadgeStyle, BadgeSize } from "./badges/types"
+import { DEFAULT_BADGE_SIZE, type BadgeData, type BadgeConfig, type BadgeStyle, type BadgeSize } from "./badges/types"
 import { resolveVariant } from "./badges/validate"
 
 /**
@@ -1853,7 +1853,7 @@ async function handleBadgeGroup(
         count: segments.length,
         format,
         style,
-        size: size ?? "sm",
+        size: size ?? DEFAULT_BADGE_SIZE,
         mode,
         font: font ?? "inter",
       },
@@ -3861,7 +3861,7 @@ async function handleBadgeGETInner(
             subject: badgeSubject(cleanSegments),
             format: "gif",
             style,
-            size: size ?? "sm",
+            size: size ?? DEFAULT_BADGE_SIZE,
             mode,
             animate: gifMode as string,
           },
@@ -3907,7 +3907,7 @@ async function handleBadgeGETInner(
         subject: badgeSubject(cleanSegments),
         format,
         style,
-        size: size ?? "sm",
+        size: size ?? DEFAULT_BADGE_SIZE,
         mode,
         split,
         statusDot,

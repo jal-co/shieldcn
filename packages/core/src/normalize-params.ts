@@ -13,11 +13,13 @@
  * intentionally doesn't attempt one.
  */
 
+import { DEFAULT_BADGE_SIZE } from "./badges/types"
+
 /** Default values — if a param matches its default, strip it. */
 const DEFAULTS: Record<string, string> = {
   variant: "default",
   style: "default",
-  size: "sm",
+  size: DEFAULT_BADGE_SIZE,
   mode: "dark",
   font: "inter",
   split: "false",
