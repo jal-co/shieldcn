@@ -81,6 +81,7 @@ function classifyUrl(src: string, baseUrl: string): ImgKind {
   if (!u) return "image"
   const ext = /\.(svg|png)$/i.test(u.pathname)
   if (!ext) return "image"
+  try { decodeURIComponent(u.pathname) } catch { return "image" }
   const first = u.pathname.split("/").filter(Boolean)[0]
   if (first === "header") return "header"
   if (first === "group") return "group"
@@ -347,29 +348,19 @@ function imageRefsFromHtml(html: string): { refs: ImgRef[]; align: Alignment } {
   const align = ((aligned?.getAttribute("align") || "left") as Alignment)
   const refs: ImgRef[] = []
 
-  doc.querySelectorAll("picture").forEach(pic => {
-    const dark = pic.querySelector('source[media*="dark"]')?.getAttribute("srcset")
-    const img = pic.querySelector("img")
+  doc.querySelectorAll("picture, img").forEach(el => {
+    const isPicture = el.matches("picture")
+    if (!isPicture && el.closest("picture")) return
+    const img = isPicture ? el.querySelector("img") : el
+    const dark = isPicture ? el.querySelector('source[media*="dark"]')?.getAttribute("srcset") : undefined
     const src = dark || img?.getAttribute("src") || ""
     if (!src) return
     refs.push({
       src,
       alt: img?.getAttribute("alt") || "",
-      link: pic.closest("a")?.getAttribute("href") || undefined,
-      themeAware: true,
-    })
-  })
-
-  doc.querySelectorAll("img").forEach(img => {
-    if (img.closest("picture")) return
-    const src = img.getAttribute("src") || ""
-    if (!src) return
-    refs.push({
-      src,
-      alt: img.getAttribute("alt") || "",
-      link: img.closest("a")?.getAttribute("href") || undefined,
-      width: img.getAttribute("width") || undefined,
-      themeAware: false,
+      link: el.closest("a")?.getAttribute("href") || undefined,
+      width: isPicture ? undefined : img?.getAttribute("width") || undefined,
+      themeAware: isPicture,
     })
   })
 
@@ -380,11 +371,14 @@ function imageRefsFromHtml(html: string): { refs: ImgRef[]; align: Alignment } {
 // Paragraph (markdown image) extraction
 // ---------------------------------------------------------------------------
 
-/** HTML without a block element around it, such as a bare <picture>, is a paragraph to CommonMark. */
+/**
+ * HTML without a block element around it, such as a bare <picture>, is a paragraph to CommonMark.
+ * One with a line break stays Markdown, because a badges block can't hold the break.
+ */
 function isInlineHtml(node: MdNode): boolean {
   const children = node.children ?? []
   return children.some(c => c.type === "html")
-    && children.every(c => c.type === "html" || c.type === "break" || (c.type === "text" && !c.value?.trim()))
+    && children.every(c => (c.type === "html" && !/^<br\b/i.test(c.value ?? "")) || (c.type === "text" && !c.value?.trim()))
 }
 
 /** If a paragraph is purely image(s)/linked-image(s) with no real text, pull them out. */
@@ -477,7 +471,9 @@ export function markdownToDocument(md: string, baseUrl: string): Block[] {
     } else if (node.type === "html" || (node.type === "paragraph" && isInlineHtml(node))) {
       const html = node.position ? md.slice(node.position.start.offset, node.position.end.offset) : node.value ?? ""
       const { refs, align } = imageRefsFromHtml(html)
-      special = refs.length ? blocksFromImageRefs(refs, align, baseUrl) : null
+      // An image block holds one source, so a picture of someone else's images stays Markdown.
+      const fits = !refs.some(ref => ref.themeAware && classifyUrl(ref.src, baseUrl) === "image")
+      special = refs.length && fits ? blocksFromImageRefs(refs, align, baseUrl) : null
     } else if (node.type === "paragraph") {
       const refs = imageRefsFromParagraph(node)
       special = refs ? blocksFromImageRefs(refs, "left", baseUrl) : null

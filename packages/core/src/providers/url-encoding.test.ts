@@ -63,7 +63,10 @@ propTest("a name can't change where an upstream request or a link goes", propert
       })
       const badge = await call(name)
       expect(urls, "the upstream was asked").not.toEqual([])
-      return [...urls, ...(badge?.link ? [badge.link] : [])].map(outline)
+      const all = [...urls, ...(badge?.link ? [badge.link] : [])]
+      const sent = provider === "docker" ? name.replaceAll("/", "") : name
+      for (const url of all) expect(decodeURIComponent(url), "the name arrives as typed").toContain(sent)
+      return all.map(outline)
     }
     const id = run++
     expect(await ask(`x${id}${hostile}z`)).toEqual(await ask(`y${id}z`))

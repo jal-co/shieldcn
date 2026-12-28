@@ -184,7 +184,10 @@ propTest(
       new URL(buildChartUrl({ ...CHART_DEFAULTS, ...state }, BASE)!).pathname.slice(1, -".svg".length).split("/").map(decodeURIComponent)
     const owner = `o${name}`
     expect(segments({ kind, owner, repo: name + "r" })).toEqual(["chart", "github", kind, owner, name + "r"])
-    expect(segments({ kind: "npm", package: owner }).slice(2).join("/")).toBe(owner)
+    const unscoped = owner.replaceAll("/", "")
+    for (const pkg of [unscoped, `@${unscoped}/${unscoped}`]) {
+      expect(segments({ kind: "npm", package: pkg }).slice(2).join("/")).toBe(pkg)
+    }
   }),
 )
 

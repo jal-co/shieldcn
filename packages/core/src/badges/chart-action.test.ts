@@ -41,6 +41,7 @@ class FakeGitHub {
   refs: Refs = { main: "c0" }
   pulls: Pull[] = []
   requests: { method: string; path: string }[] = []
+  private treeBase = ""
 
   get openPull() {
     return this.pulls.find((pull) => pull.open)
@@ -83,9 +84,13 @@ class FakeGitHub {
     if (kind === "commits" && method === "GET") return Response.json({ tree: { sha: `tree:${this.commits[name].chart}` } })
     if (kind === "trees") {
       expect(body.tree).toEqual([{ path: "chart.svg", mode: "100644", type: "blob", content: expect.any(String) }])
+      this.treeBase = body.base_tree
       return Response.json({ sha: `tree:${body.tree[0].content}` })
     }
-    if (kind === "commits") return Response.json({ sha: this.commit({ chart: body.tree.replace("tree:", ""), parents: body.parents, message: body.message }) })
+    if (kind === "commits") {
+      expect(this.treeBase, "every other file is kept").toBe(`tree:${this.commits[body.parents.at(-1)].chart}`)
+      return Response.json({ sha: this.commit({ chart: body.tree.replace("tree:", ""), parents: body.parents, message: body.message }) })
+    }
     if (kind === "refs") {
       const branch = (method === "PATCH" ? name : body.ref.replace("refs/", "")).replace("heads/", "")
       expect(branch, "only the chart's own branch is written").toBe(BRANCH)

@@ -83,6 +83,36 @@ propTest(
   }),
 )
 
+const picture = (dark: string, light: string) => `<picture><source media="(prefers-color-scheme: dark)" srcset="${dark}"><img src="${light}"></picture>`
+
+propTest(
+  "HTML that no block can hold stays Markdown",
+  property(gen.constantFrom(
+    '<img src="/npm/react.svg"><br><img src="/npm/zod.svg">',
+    '<img src="/npm/react.svg">\\\n<img src="/npm/zod.svg">',
+    picture("https://example.com/dark.png", "https://example.com/light.png"),
+    `<p align="center">\n  ${picture("https://example.com/dark.png", "https://example.com/light.png")}\n</p>`,
+  ), (md) => {
+    expect(markdownToDocument(md, BASE)).toMatchObject([{ type: "markdown", content: md }])
+  }),
+)
+
+propTest(
+  "pictures and plain images keep their order",
+  property(gen.array(gen.tuple(gen.constantFrom("react", "zod", "next"), gen.bool()), { minLength: 1, maxLength: 5 }), gen.bool(), (images, wrapped) => {
+    const html = images.map(([name, dark]) => (dark ? picture(`/npm/${name}.svg?mode=dark`, `/npm/${name}.svg?mode=light`) : `<img src="/npm/${name}.svg">`)).join("\n")
+    const badges = images.map(([name]) => ({ state: { path: `/npm/${name}.svg` } }))
+    expect(markdownToDocument(wrapped ? `<p>\n${html}\n</p>` : html, BASE)).toMatchObject([{ type: "badges", badges }])
+  }),
+)
+
+propTest(
+  "an image whose path can't be decoded is kept as it is",
+  property(gen.constantFrom("/chart/github/stars/%/repo.svg", "/sponsors/%.svg", "/contributors/a/%zz.svg"), gen.bool(), (src, html) => {
+    expect(markdownToDocument(html ? `<a><img src="${src}"></a>` : `![](${src})`, BASE)).toMatchObject([{ type: "image", src }])
+  }),
+)
+
 propTest(
   "a blank document has no blocks",
   property(gen.stringOf(gen.constantFrom(" ", "\n"), { maxLength: 8 }), (blank) => {

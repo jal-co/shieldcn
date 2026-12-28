@@ -15,6 +15,7 @@ const FRESH_S = 300
 const STALE_S = 7 * 24 * 3600
 const ERROR_S = 60
 const HOUR_MS = 3600_000
+const LONGEST_BACKOFF_MS = 300_000
 
 type Outcome = "good" | "missing" | "throws" | "invalid" | 429 | 503
 type Request = { op: "request"; key: "a" | "b"; upstream: Outcome }
@@ -64,7 +65,8 @@ interface State {
   now: number
   good: Record<string, { value: string; at: number }>
   verdictAt: Record<string, number>
-  limitedAt: number | null
+  /** The last rate limit window, and how many the upstream caused in a row. */
+  limited: { until: number; count: number } | null
   staleAlertAt: Record<string, number>
 }
 
@@ -75,13 +77,13 @@ export default test<Act, State, { cache: typeof cacheHost }>({
   description: "a badge keeps its last good value while the upstream fails",
   maxSteps: 14,
   hosts: { cache: cacheHost },
-  state: () => ({ now: 0, good: {}, verdictAt: {}, limitedAt: null, staleAlertAt: {} }),
+  state: () => ({ now: 0, good: {}, verdictAt: {}, limited: null, staleAlertAt: {} }),
   choices: (): Choice<Act>[] => [
     ...OUTCOMES.map((upstream) => choice<Act>({ cache: { op: "request", key: "a", upstream } }, upstream === "good" ? 3 : 1)),
     choice<Act>({ cache: { op: "request", key: "b", upstream: "good" } }),
     choice<Act>({ cache: { op: "request", key: "b", upstream: "missing" } }),
     // SAFETY: this is the action env.advance builds.
-    ...[10_007, 61_000, 301_000, 2 * HOUR_MS].map((ms) => choice<Act>(env.advance(ms) as Act)),
+    ...[16_000, 61_000, 301_000, 2 * HOUR_MS].map((ms) => choice<Act>(env.advance(ms) as Act)),
   ],
   act(w, a) {
     if ("cache" in a) w.hosts.cache.send(a.cache)
@@ -98,12 +100,12 @@ export default test<Act, State, { cache: typeof cacheHost }>({
     const good = s.good[key]
     const age = (at: number | undefined | null) => (at == null ? Infinity : s.now - at)
     const fresh = age(good?.at) < FRESH_S * 1000 || age(s.verdictAt[key]) < ERROR_S * 1000
-    const backedOff = age(s.limitedAt) < 15_000
+    const backedOff = s.limited !== null && s.now < s.limited.until
 
     expect(called, "calls the upstream only when it has to").toEqual(!fresh && !backedOff)
 
     if (called && (upstream === "good" || upstream === "invalid")) {
-      s.limitedAt = null
+      s.limited = null
       assert(badge !== null && !stale, "a fetched badge is served as fetched")
       if (upstream === "good") {
         s.good[key] = { value: badge!.value, at: s.now }
@@ -127,7 +129,11 @@ export default test<Act, State, { cache: typeof cacheHost }>({
 
     const limited = called && (upstream === 429 || upstream === 503)
     const expected: Reply["alerts"] = limited ? [{ reason: upstream === 503 ? "unavailable" : "rate_limit", status: upstream }] : []
-    if (limited) s.limitedAt = s.now
+    if (limited) {
+      const sameOutage = s.limited !== null && s.now < s.limited.until + LONGEST_BACKOFF_MS
+      const count = sameOutage ? s.limited!.count + 1 : 1
+      s.limited = { count, until: s.now + Math.min(15_000 * 2 ** (count - 1), LONGEST_BACKOFF_MS) }
+    }
     if (!good) expected.push({ reason: "badge_unavailable", status: null })
     else if (age(good.at) >= HOUR_MS && age(s.staleAlertAt[key]) >= HOUR_MS) {
       expected.push({ reason: "stale", status: null })
