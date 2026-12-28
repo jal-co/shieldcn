@@ -10,7 +10,7 @@ import { gen, property } from "@anomaly/tear/pbt"
 import { propTest } from "@anomaly/tear/pbt/vitest"
 import { expect } from "vitest"
 import { escapeXml, hex, mode, typedWord, validSvg } from "../test-route"
-import { DEFAULT_HEADER_PRESET, HEADER_PRESET_NAMES, resolveHeaderBackground, type HeaderMode } from "./header-backgrounds"
+import { DEFAULT_HEADER_PRESET, HEADER_PRESET_NAMES, resolveHeaderBackground } from "./header-backgrounds"
 import { renderHeader } from "./render-header"
 
 type Background = Partial<Parameters<typeof resolveHeaderBackground>[0]>
