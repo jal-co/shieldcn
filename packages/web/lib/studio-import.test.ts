@@ -101,6 +101,17 @@ propTest(
 )
 
 propTest(
+  "inline HTML images import only when a block can hold their attributes",
+  property(gen.constantFrom("/npm/react.svg", "https://example.com/logo.png"), gen.constantFrom("", 'width="100"', 'height="20"', 'srcset="/x.png 2x"', 'style="float:right"'), (src, attribute) => {
+    const md = `<img src="${src}" ${attribute}><img src="${src}">`
+    const isBadge = src.startsWith("/")
+    const fits = attribute === "" || (attribute.startsWith("width") && !isBadge)
+    const types = markdownToDocument(md, BASE).map((b) => b.type)
+    expect(types).toEqual(!fits ? ["markdown"] : isBadge ? ["badges"] : ["image", "image"])
+  }),
+)
+
+propTest(
   "a row of badges keeps its order, and stays Markdown when only some follow the theme",
   property(gen.array(gen.tuple(gen.constantFrom("react", "zod", "next"), gen.bool()), { minLength: 1, maxLength: 5 }), gen.bool(), (images, wrapped) => {
     const html = images.map(([name, themed]) => (themed ? picture(`/npm/${name}.svg?mode=dark`, `/npm/${name}.svg?mode=light`) : `<img src="/npm/${name}.svg">`)).join("\n")

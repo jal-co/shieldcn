@@ -56,6 +56,8 @@ interface ImgRef {
   themeAware: boolean
   /** Every image a <picture> offers. */
   sources?: string[]
+  /** The attributes of an HTML image. */
+  attributes?: string[]
 }
 
 // ---------------------------------------------------------------------------
@@ -317,6 +319,14 @@ function blocksKeepThemes(refs: ImgRef[], baseUrl: string): boolean {
   return oneImage && !themed("image").includes(true) && new Set(themed("badge")).size < 2
 }
 
+/** Only an image block has a width, and no block has a height, a srcset or a style. */
+function blocksKeepAttributes(refs: ImgRef[], baseUrl: string): boolean {
+  return refs.every(ref => {
+    const kept = classifyUrl(ref.src, baseUrl) === "image" ? ["src", "alt", "width"] : ["src", "alt"]
+    return (ref.attributes ?? []).every(name => kept.includes(name))
+  })
+}
+
 function blocksFromImageRefs(refs: ImgRef[], align: Alignment, baseUrl: string): Block[] {
   const out: Block[] = []
   let badges: BadgeItem[] = []
@@ -380,6 +390,7 @@ function imageRefsFromHtml(html: string): { refs: ImgRef[]; align: Alignment } {
       link: el.closest("a")?.getAttribute("href") || undefined,
       width: isPicture ? undefined : img?.getAttribute("width") || undefined,
       themeAware: isPicture,
+      attributes: img?.getAttributeNames(),
       sources: isPicture
         ? [...el.querySelectorAll("source, img")].map(s => s.getAttribute(s.matches("img") ? "src" : "srcset") || "").filter(Boolean)
         : undefined,
@@ -493,7 +504,8 @@ export function markdownToDocument(md: string, baseUrl: string): Block[] {
     } else if (node.type === "html" || (node.type === "paragraph" && isInlineHtml(node))) {
       const html = node.position ? md.slice(node.position.start.offset, node.position.end.offset) : node.value ?? ""
       const { refs, align } = imageRefsFromHtml(html)
-      special = refs.length && blocksKeepThemes(refs, baseUrl) ? blocksFromImageRefs(refs, align, baseUrl) : null
+      const fits = blocksKeepThemes(refs, baseUrl) && (node.type === "html" || blocksKeepAttributes(refs, baseUrl))
+      special = refs.length && fits ? blocksFromImageRefs(refs, align, baseUrl) : null
     } else if (node.type === "paragraph") {
       const refs = imageRefsFromParagraph(node)
       special = refs ? blocksFromImageRefs(refs, "left", baseUrl) : null
