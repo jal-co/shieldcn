@@ -125,9 +125,8 @@ const embed = gen.constantFrom<(url: string) => string>(
 
 propTest(
   "migrating a README converts every badge and changes nothing else",
-  property(gen.array(gen.tuple(badgeUrl, embed), { maxLength: 6 }), (embeds, cx) => {
+  property(gen.array(gen.tuple(badgeUrl, embed), { maxLength: 6 }), (embeds) => {
     const urls = embeds.map(([url]) => url)
-    cx.assume(!urls.some((a) => urls.some((b) => a !== b && b.startsWith(a))))
     const readme = (rewrite: (url: string) => string) =>
       ["# Title", "[docs](https://example.com/foo)", ...embeds.map(([url, wrap]) => wrap(rewrite(url)))].join("\n")
 
@@ -136,17 +135,5 @@ propTest(
     expect(replaceShieldsUrls(readme((url) => url), migrations)).toBe(
       readme((url) => convertShieldsUrl(url)!.converted),
     )
-  }),
-)
-
-const migrateText = property(gen.array(badgeUrl, { maxLength: 1 }), (urls) => {
-  const text = urls.join(" ")
-  expect(replaceShieldsUrls(text, migrateAll(text))).toBe(
-    urls.map((url) => convertShieldsUrl(url)!.converted).join(" "),
-  )
-})
-
-propTest(
-  "known bug: a URL that starts with another one is corrupted",
-  migrateText.xfailExample([[`${SHIELDS}/npm/v/react`, `${SHIELDS}/npm/v/react-dom`]]),
+  }).example([[[`${SHIELDS}/npm/v/react`, (url) => url], [`${SHIELDS}/npm/v/react-dom`, (url) => url]]]),
 )

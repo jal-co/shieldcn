@@ -67,6 +67,7 @@ export const badgeItem: Gen<BadgeItem> = gen
     color: maybeColor,
     labelColor: maybeColor,
     gradient: gen.constantFrom("", "ff6b6b,4ecdc4,135"),
+    brand: gen.constantFrom("", "acme"),
     linkUrl: link,
     alt,
   })
@@ -84,7 +85,7 @@ export const groupBlock: Gen<GroupBlock> = gen
     themeAware,
     alt,
     link: gen.option(gen.constant("https://example.com"), { nil: undefined }),
-    variant: gen.constantFrom("secondary", "outline", "ghost"),
+    variant: gen.constantFrom("default", "secondary", "outline", "ghost"),
     size: gen.constantFrom(...SIZES),
     theme: gen.constantFrom(...THEMES),
     font: gen.constantFrom(...FONTS),

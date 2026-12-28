@@ -41,8 +41,17 @@ const spelled = (ip: Gen<number>): Gen<string> =>
     [dotted(n), String(n), `0x${n.toString(16)}`, `[::ffff:${dotted(n)}]`][form],
   )
 
-const privateIpv6 = gen.tuple(gen.constantFrom("fe80", "febf", "fc00", "fdff"), gen.int({ min: 0, max: 0xffff }))
-  .map(([prefix, n]) => `[${prefix}::${n.toString(16)}]`)
+const ip4Hex = (ip: Gen<number>) => ip.map((n) => `${(n >>> 16).toString(16)}:${(n & 0xffff).toString(16)}`)
+const tail = gen.int({ min: 0, max: 0xffff }).map((n) => n.toString(16))
+/** Every way IPv6 has of wrapping an IPv4 address that a tunnel or gateway would unwrap. */
+const wrapped = gen.tuple(ip4Hex(privateIp), gen.constantFrom<(v4: string) => string>(
+  (v4) => `::${v4}`, (v4) => `2002:${v4}::`, (v4) => `64:ff9b::${v4}`, (v4) => `64:ff9b:1::${v4}`,
+)).map(([v4, wrap]) => `[${wrap(v4)}]`)
+const privateIpv6 = gen.oneOf(
+  gen.tuple(gen.constantFrom("fe80", "febf", "fec0", "fc00", "fdff", "ff02", "ff0e", "100", "2001", "2001:db8", "3fff", "4000"), tail).map(([prefix, n]) => `[${prefix}::${n}]`),
+  wrapped,
+)
+const publicIpv6 = gen.tuple(gen.constantFrom("2001:4860:4860", "2606:4700", "2a00:1450", "2400:cb00"), tail).map(([prefix, n]) => `[${prefix}::${n}]`)
 
 /** A host, and the addresses DNS gives for it. A literal address has none. */
 interface Host { host: string; resolves?: string[]; safe: boolean }
@@ -75,14 +84,19 @@ propTest("a host is allowed only when every address it means is public", propert
   expect(await verdict(assertPublicUrl(`http://${host.host}/x`))).toBe(host.safe ? "allowed" : "blocked")
 }))
 
-propTest("IPv6 addresses that aren't public are blocked", property(privateIpv6, async (host) => {
-  expect(await verdict(assertPublicUrl(`http://${host}/`))).toBe("blocked")
-})
-  .xfailExample(["[::127.0.0.1]"]) // IPv4-compatible loopback
-  .xfailExample(["[2002:7f00:1::]"]) // 6to4 loopback
-  .xfailExample(["[64:ff9b:1::7f00:1]"]) // local-use NAT64 loopback
-  .xfailExample(["[fec0::1]"]) // site-local
-  .xfailExample(["[ff02::1]"])) // multicast
+propTest("an IPv6 address is allowed only when it is public", property(publicIpv6, privateIpv6, async (open, closed) => {
+  expect(await verdict(assertPublicUrl(`http://${open}/`))).toBe("allowed")
+  expect(await verdict(assertPublicUrl(`http://${closed}/`)), closed).toBe("blocked")
+}))
+
+propTest("a name is allowed only when its IPv6 address is public", property(publicIpv6, privateIpv6, async (open, closed) => {
+  const ask = (address: string) => {
+    useDns({ host: "host.example.com", resolves: [address.slice(1, -1)], safe: true })
+    return verdict(assertPublicUrl("http://host.example.com/"))
+  }
+  expect(await ask(open)).toBe("allowed")
+  expect(await ask(closed), closed).toBe("blocked")
+}))
 
 propTest("only http and https are fetched, private addresses or not", property(
   gen.constantFrom("ftp://93.184.216.34/", "file:///etc/passwd", "gopher://127.0.0.1/", "data:,x", "not a url", ""),

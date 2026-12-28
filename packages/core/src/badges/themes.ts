@@ -204,7 +204,7 @@ export const NAMED_COLORS: Record<string, string> = {
 export function resolveColor(color: string | undefined | null): string | undefined {
   if (!color) return undefined
   const lower = color.toLowerCase().trim()
-  if (NAMED_COLORS[lower]) return NAMED_COLORS[lower]
+  if (Object.hasOwn(NAMED_COLORS, lower)) return NAMED_COLORS[lower]
   const hex = lower.replace(/^#/, "")
   if (!/^([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(hex)) return undefined
   if (hex.length <= 4) return hex.split("").map(c => c + c).join("")
@@ -216,7 +216,7 @@ export function resolveColor(color: string | undefined | null): string | undefin
  * Falls back to the default theme for unknown names.
  */
 export function resolveTheme(name?: string): ResolvedColors {
-  if (name && name in themes) {
+  if (name && Object.hasOwn(themes, name)) {
     return themes[name as ThemeName]
   }
   return themes[DEFAULT_THEME]

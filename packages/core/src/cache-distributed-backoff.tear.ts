@@ -6,7 +6,7 @@
  * by one protects both and alerts once; without it, each looks after itself.
  */
 
-import { assert, choice, env, expect, host, knownBug, test, type Choice } from "@anomaly/tear/mbt"
+import { assert, choice, env, expect, host, test, type Choice } from "@anomaly/tear/mbt"
 import { startUpstash, UPSTASH_ENV } from "./test-upstash"
 
 type Cache = typeof import("./cache")
@@ -108,8 +108,9 @@ export default test<Act, State, { servers: typeof servers }>({
     if (sinceLast < FIRST_MS) assert(backedOff, "a rate-limited provider is left alone")
     if (quietForLongest) assert(!backedOff, "no backoff outlasts the longest window")
     if (!isShared(w.seed) && !last) assert(!backedOff, "without Redis an instance knows only its own limits")
-
-    // The second failure in a row should wait 30s. The count is dropped with the first window, so it waits 15s.
-    if (!backedOff && known.length >= 2 && sinceLast < 2 * FIRST_MS) knownBug("backoff-never-grows")
+    const previous = known.at(-2)
+    const sameOutage = previous !== undefined && last!.at - previous.at <= LONGEST_MS
+    if (sameOutage && sinceLast < 2 * FIRST_MS) assert(backedOff, "a second failure in a row waits longer")
+    if (!isShared(w.seed) && known.length === 1 && sinceLast >= FIRST_MS) assert(!backedOff, "a first failure waits the shortest")
   },
 })

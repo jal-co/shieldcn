@@ -64,7 +64,7 @@ export function parseSvg(svg: string): ParsedSvg | null {
     // For stroke-based SVGs, include all paths (even fill="none")
     // For fill-based SVGs, skip paths with fill="none"
     if (!isStroke && /fill\s*=\s*["']none["']/i.test(el)) continue
-    const dMatch = el.match(/d="([^"]+)"/) || el.match(/d='([^']+)'/)
+    const dMatch = el.match(/\sd="([^"]+)"/) || el.match(/\sd='([^']+)'/)
     if (dMatch) {
       const d = dMatch[1]
       // Skip simple bounding-box rectangles like "M0 0h24v24H0z"
@@ -214,7 +214,7 @@ export function decodeSvgDataUri(uri: string): string | null {
 // ---------------------------------------------------------------------------
 
 function extractAttr(el: string, name: string): number | null {
-  const re = new RegExp(`${name}\\s*=\\s*["']([^"']+)["']`)
+  const re = new RegExp(`\\s${name}\\s*=\\s*["']([^"']+)["']`)
   const m = el.match(re)
   if (!m) return null
   const n = parseFloat(m[1])
@@ -232,7 +232,7 @@ function extractAttrFromSvg(svg: string, name: string): string | null {
   // Only match attributes on the root <svg> element
   const svgTagMatch = svg.match(/<svg[^>]*>/i)
   if (!svgTagMatch) return null
-  const re = new RegExp(`${name}\\s*=\\s*["']([^"']+)["']`)
+  const re = new RegExp(`\\s${name}\\s*=\\s*["']([^"']+)["']`)
   const m = svgTagMatch[0].match(re)
   return m ? m[1] : null
 }

@@ -30,8 +30,7 @@ propTest("nothing but clean hex comes out", property(gen.oneOf(gen.string({ maxL
   if (color === undefined) return
   expect(color).toMatch(/^([0-9a-f]{6}|[0-9a-f]{8})$/)
   expect(resolveColor(color), "a resolved color resolves to itself").toBe(color)
-}).example(['"><script>'])
-  .xfailExample(["constructor"])) // finds Object.prototype's own names
+}).example(['"><script>']).example(["constructor"]))
 
 propTest("5 and 7 digits aren't colors, nor is nothing", property(gen.oneOf<string | null | undefined>([hexOf(5), hexOf(7), gen.constantFrom("", null, undefined)]), (input) => {
   expect(resolveColor(input)).toBeUndefined()

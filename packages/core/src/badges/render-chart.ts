@@ -168,7 +168,7 @@ export function resolveAccent(
 ): string {
   const c = resolveColor(color)
   if (c) return `#${c}`
-  if (theme && theme in themes) return themes[theme as ThemeName].border
+  if (theme && Object.hasOwn(themes, theme)) return themes[theme as ThemeName].border
   return DEFAULT_ACCENT
 }
 

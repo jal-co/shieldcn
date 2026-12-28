@@ -44,9 +44,14 @@ propTest("every shape becomes the path it draws", property(viewBox, shapes, (box
   expect(isStroke).toBe(false)
 }))
 
-propTest("a path keeps its shape whatever attributes come first", property(gen.constantFrom<string>('fill="red"', 'class="a"', "transform='none'"), (attr) => {
+propTest("a path keeps its shape whatever attributes come first", property(gen.constantFrom<string>('fill="red"', 'class="a"', "transform='none'", 'id="logo"', 'data-id="M0 0L9 9"'), (attr) => {
   expect(parseSvg(`<svg viewBox="0 0 24 24"><path ${attr} d="M1 1L2 2"/></svg>`)?.icon.path).toBe("M1 1L2 2")
-}).xfailExample(['id="logo"'])) // d="…" is also found at the end of id="…"
+}))
+
+propTest("a rectangle keeps its size and place whatever attributes come first", property(gen.constantFrom('stroke-width="9"', 'rx="0"', 'data-x="9"', 'data-height="9"'), (attr) => {
+  const parsed = parseSvg(`<svg ${attr} width="10" height="20"><rect ${attr} width="4" height="5"/></svg>`)
+  expect(parsed?.icon).toMatchObject({ viewBox: "0 0 10 20", path: "M0,0h4v5h-4z" })
+}))
 
 const EVIL = "alert(document.cookie)"
 const evilAttr = gen.constantFrom(

@@ -53,8 +53,7 @@ propTest("any text at all parses to a badge", property(gen.string({ maxLength: 3
   const badge = parseStaticBadgeContent(content)
   expect([typeof badge.label, typeof badge.value]).toEqual(["string", "string"])
   expect(["string", "undefined"]).toContain(typeof badge.color)
-}).example(["bad%-value-green"]).example([""])
-  .xfailExample(["build-constructor"])) // resolveColor finds Object.prototype's own names
+}).example(["bad%-value-green"]).example([""]).example(["build-constructor"]))
 
 const code = gen.constantFrom(...listFlagCodes())
 

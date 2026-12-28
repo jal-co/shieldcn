@@ -13,10 +13,6 @@ import { markdownToDocument } from "./studio-import"
 import {
   blockToMarkdown,
   documentToMarkdown,
-  makeBadgeItem,
-  makeBadgesBlock,
-  makeContributorsBlock,
-  makeGroupBlock,
   makeStarterDocument,
   type Block,
 } from "./studio-shared"
@@ -48,9 +44,6 @@ function comparable(value: Block) {
 
 const reimport = (original: Block) => markdownToDocument(blockToMarkdown(original, BASE), BASE).map(comparable)
 
-/** Known bug: HTML without a wrapping <p> is inline to CommonMark, and the importer leaves it as text. */
-const isUnwrappedHtml = (original: Block) => /^<(picture|a|img)\b/.test(blockToMarkdown(original, BASE))
-
 const BLOCKS: Record<Block["type"], Gen<Block>> = {
   markdown: markdownBlock,
   header: headerBlock,
@@ -66,36 +59,28 @@ const BLOCKS: Record<Block["type"], Gen<Block>> = {
 for (const [type, blocks] of Object.entries(BLOCKS)) {
   propTest(
     `an exported ${type} block imports as the same block`,
-    property(blocks, (original, cx) => {
-      cx.assume(!isUnwrappedHtml(original))
+    property(blocks, (original) => {
       expect(reimport(original)).toEqual([comparable(original)])
     }),
   )
 }
 
-const reimportsUnchanged = property(markdownBlock as Gen<Block>, (original) => {
-  expect(reimport(original)).toEqual([comparable(original)])
-})
-
-for (const [bug, original] of Object.entries<Block>({
-  "a left-aligned theme-aware badge row": { ...makeBadgesBlock(), themeAware: true },
-  "a left-aligned contributors card": { ...makeContributorsBlock(), align: "left" },
-  "a badge row with a brand": { ...makeBadgesBlock(), badges: [makeBadgeItem({ path: "/npm/react.svg", brand: "acme" })] },
-  "a group in the default variant": { ...makeGroupBlock(), variant: "default" },
-})) {
-  propTest(`known bug: ${bug} doesn't survive import`, reimportsUnchanged.xfailExample([original]))
-}
-
 propTest(
   "a document keeps its blocks in order",
-  property(gen.array(block, { maxLength: 5 }), (blocks, cx) => {
-    cx.assume(!blocks.some(isUnwrappedHtml))
+  property(gen.array(block, { maxLength: 5 }), (blocks) => {
     const original = blocks
       .map((b) => b.type)
       // Neighbouring prose has nothing between it in Markdown, so it imports as one block.
       .filter((type, i, all) => type !== "markdown" || all[i - 1] !== "markdown")
     expect(markdownToDocument(documentToMarkdown(blocks, BASE), BASE).map((b) => b.type)).toEqual(original)
   }).example([makeStarterDocument()]),
+)
+
+propTest(
+  "text next to an HTML image stays text",
+  property(gen.constantFrom("See <img src=\"/npm/react.svg\">", "<b>bold</b>", "<kbd>K</kbd> opens <img src=\"x.png\">"), (md) => {
+    expect(markdownToDocument(md, BASE)).toMatchObject([{ type: "markdown", content: md }])
+  }),
 )
 
 propTest(

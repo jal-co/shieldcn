@@ -125,6 +125,7 @@ function badgeItemFromUrl(ref: ImgRef, baseUrl: string): BadgeItem {
     labelTextColor: q.get("labelTextColor") || "",
     labelOpacity: q.get("labelOpacity") || "",
     gradient: q.get("gradient") || "",
+    brand: q.get("brand") || "",
     linkUrl: ref.link || "",
   }
   return { id: newId("badge"), alt: ref.alt || "badge", state }
@@ -144,7 +145,7 @@ function groupBlockFromUrl(ref: ImgRef, align: Alignment, baseUrl: string): Grou
     align,
     alt: ref.alt || "badge group",
     link: ref.link || undefined,
-    variant: q.get("variant") || "secondary",
+    variant: q.get("variant") || "default",
     size: q.get("size") || "sm",
     theme: q.get("theme") || "_none",
     font: q.get("font") || "inter",
@@ -378,6 +379,13 @@ function imageRefsFromHtml(html: string): { refs: ImgRef[]; align: Alignment } {
 // Paragraph (markdown image) extraction
 // ---------------------------------------------------------------------------
 
+/** HTML without a block element around it, such as a bare <picture>, is a paragraph to CommonMark. */
+function isInlineHtml(node: MdNode): boolean {
+  const children = node.children ?? []
+  return children.some(c => c.type === "html")
+    && children.every(c => c.type === "html" || c.type === "break" || (c.type === "text" && !c.value?.trim()))
+}
+
 /** If a paragraph is purely image(s)/linked-image(s) with no real text, pull them out. */
 function imageRefsFromParagraph(node: MdNode): ImgRef[] | null {
   const refs: ImgRef[] = []
@@ -465,8 +473,9 @@ export function markdownToDocument(md: string, baseUrl: string): Block[] {
 
     if (node.type === "table") {
       special = [tableBlockFromNode(node, md)]
-    } else if (node.type === "html" && node.value) {
-      const { refs, align } = imageRefsFromHtml(node.value)
+    } else if (node.type === "html" || (node.type === "paragraph" && isInlineHtml(node))) {
+      const html = node.position ? md.slice(node.position.start.offset, node.position.end.offset) : node.value ?? ""
+      const { refs, align } = imageRefsFromHtml(html)
       special = refs.length ? blocksFromImageRefs(refs, align, baseUrl) : null
     } else if (node.type === "paragraph") {
       const refs = imageRefsFromParagraph(node)
