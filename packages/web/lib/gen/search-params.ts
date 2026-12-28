@@ -7,6 +7,7 @@ import {
   parseAsBoolean,
   createSearchParamsCache,
 } from "nuqs/server"
+import { DEFAULT_BADGE_SIZE } from "@shieldcn/core/badges/types"
 import type { Variant, Size, Mode, Theme, Font } from "./shieldcn"
 
 const VARIANTS: Variant[] = [
@@ -17,7 +18,7 @@ const VARIANTS: Variant[] = [
   "destructive",
   "branded",
 ]
-const SIZES: Size[] = ["xs", "sm", "default", "lg"]
+const SIZES: Size[] = ["xs", "sm", "md", "lg"]
 const MODES: Mode[] = ["dark", "light"]
 const THEMES: Theme[] = [
   "none",
@@ -50,7 +51,7 @@ const FONTS: Font[] = [
 export const genSearchParams = {
   url: parseAsString.withDefault(""),
   variant: parseAsStringEnum(VARIANTS).withDefault("default"),
-  size: parseAsStringEnum(SIZES).withDefault("sm"),
+  size: parseAsStringEnum(SIZES).withDefault(DEFAULT_BADGE_SIZE),
   mode: parseAsStringEnum(MODES).withDefault("dark"),
   theme: parseAsStringEnum(THEMES).withDefault("none"),
   font: parseAsStringEnum(FONTS).withDefault("inter"),

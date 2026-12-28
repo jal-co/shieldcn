@@ -6,6 +6,8 @@
  * Used by both the landing page builder and the showcase submit dialog.
  */
 
+import { DEFAULT_BADGE_SIZE } from "@shieldcn/core/badges/types"
+
 // ---------------------------------------------------------------------------
 // Presets — template-based with fillable parameters
 // ---------------------------------------------------------------------------
@@ -133,7 +135,7 @@ export function resolveTemplate(preset: BadgePreset, values: Record<string, stri
 // Re-exported from the core registry so the builder/showcase can never drift
 // from what really renders (no phantom variants in dropdowns).
 export { ALL_VARIANTS as VARIANTS, VARIANT_LABELS, allowedVariantsForPath } from "@shieldcn/core/badges/registry"
-export const SIZES = ["xs", "sm", "default", "lg"] as const
+export const SIZES = ["xs", "sm", "md", "lg"] as const
 export const MODES = ["dark", "light"] as const
 export const FONTS = ["inter", "geist", "geist-mono", "jetbrains-mono", "fira-code", "roboto", "space-grotesk"] as const
 export const FORMATS = ["svg", "png"] as const
@@ -176,7 +178,7 @@ export interface BuilderState {
 export const BUILDER_DEFAULTS: BuilderState = {
   path: "/badge/whatever-you%20want-abcde3.svg",
   variant: "default",
-  size: "sm",
+  size: DEFAULT_BADGE_SIZE,
   theme: "_none",
   mode: "dark",
   font: "inter",
@@ -211,7 +213,7 @@ export function buildBadgeUrl(s: BuilderState, baseUrl: string): string {
 
   const p = new URLSearchParams()
   if (s.variant !== "default") p.set("variant", s.variant)
-  if (s.size !== "sm") p.set("size", s.size)
+  if (s.size !== DEFAULT_BADGE_SIZE) p.set("size", s.size)
   if (s.theme && s.theme !== "_none") p.set("theme", s.theme)
   if (s.mode !== "dark") p.set("mode", s.mode)
   if (s.font !== "inter") p.set("font", s.font)

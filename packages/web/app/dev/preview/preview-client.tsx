@@ -7,6 +7,7 @@
 
 import { useState, useRef, useCallback, useEffect } from "react"
 import { toPng } from "html-to-image"
+import { DEFAULT_BADGE_SIZE } from "@shieldcn/core/badges/types"
 
 // ---------------------------------------------------------------------------
 // Types & constants
@@ -15,7 +16,7 @@ import { toPng } from "html-to-image"
 const ALL_VARIANTS = ["default", "secondary", "outline", "ghost", "destructive", "branded"] as const
 type Variant = (typeof ALL_VARIANTS)[number]
 const MODES = ["dark", "light"] as const
-const SIZES = ["xs", "sm", "default", "lg"] as const
+const SIZES = ["xs", "sm", "md", "lg"] as const
 type Size = (typeof SIZES)[number]
 
 interface BadgeEntry {
@@ -42,7 +43,7 @@ function buildSrc(basePath: string, variant: string, mode: string, size?: string
   const params = new URLSearchParams()
   params.set("variant", variant)
   params.set("mode", mode)
-  if (size && size !== "sm") params.set("size", size)
+  if (size && size !== DEFAULT_BADGE_SIZE) params.set("size", size)
   return `${basePath}.svg?${params.toString()}`
 }
 
@@ -156,7 +157,7 @@ function BadgeMatrix({
   onSaveOne: (el: HTMLDivElement) => void
 }) {
   const activeVariants = ALL_VARIANTS.filter((v) => entry.variants.has(v))
-  const sizes: readonly Size[] = showSizes ? SIZES : ["sm"]
+  const sizes: readonly Size[] = showSizes ? SIZES : [DEFAULT_BADGE_SIZE]
   const cardsRef = useRef<HTMLDivElement>(null)
 
   return (

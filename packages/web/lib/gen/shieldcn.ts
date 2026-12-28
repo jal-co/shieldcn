@@ -1,3 +1,5 @@
+import { DEFAULT_BADGE_SIZE } from '@shieldcn/core/badges/types';
+
 export const SHIELDCN_BASE = 'https://www.shieldcn.dev';
 
 export type Variant =
@@ -8,7 +10,7 @@ export type Variant =
   | 'destructive'
   | 'branded';
 
-export type Size = 'xs' | 'sm' | 'default' | 'lg';
+export type Size = 'xs' | 'sm' | 'md' | 'lg';
 
 export type Mode = 'dark' | 'light';
 
@@ -80,7 +82,7 @@ export type GlobalSettings = {
 
 export const DEFAULT_GLOBAL: GlobalSettings = {
   variant: 'default',
-  size: 'sm',
+  size: DEFAULT_BADGE_SIZE,
   mode: 'dark',
   theme: 'none',
   font: 'inter',
@@ -130,7 +132,7 @@ export function mergeQuery(
   const merged: Record<string, string> = { ...badge.query };
 
   if (global.variant !== 'default' && !merged.variant) merged.variant = global.variant;
-  if (global.size !== 'default' && !merged.size) merged.size = global.size;
+  if (global.size !== DEFAULT_BADGE_SIZE && !merged.size) merged.size = global.size;
   if (modeOverride) merged.mode = modeOverride;
   else if (global.mode !== 'dark' && !merged.mode) merged.mode = global.mode;
   if (global.theme !== 'none' && !merged.theme) merged.theme = global.theme;

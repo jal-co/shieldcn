@@ -41,6 +41,15 @@ propTest("a rendered badge is tracked once, with where it was shown", property(w
   expect(JSON.stringify(event), "only the host of a referring page is kept").not.toContain("private")
 }).withOptions({ maxRuns: 50 }))
 
+propTest("a badge and a group are as tall as the size asked for, and xs without a real one", property(
+  gen.constantFrom("/badge/a-b-blue.svg", "/group/badge/a-b-blue+badge/c-d-red.svg"),
+  gen.constantFrom<[string, number]>(["", 24], ["?size=xs", 24], ["?size=sm", 32], ["?size=md", 36], ["?size=lg", 40], ["?size=default", 24], ["?size=nope", 24]),
+  async (path, [query, height]) => {
+    const svg = await (await get(path + query)).text()
+    expect(svg).toMatch(new RegExp(`^<svg[^>]* height="${height}"`))
+  },
+).withOptions({ maxRuns: 40 }))
+
 let address = 0
 
 propTest("every memo write is measured with its outcome", property(

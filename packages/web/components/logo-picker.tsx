@@ -47,6 +47,7 @@ const POPULAR_ICONS: { value: string; label: string; group: string; source: stri
   { value: "npm", label: "npm", group: "Brands", source: "Simple Icons" },
   { value: "rust", label: "Rust", group: "Brands", source: "Simple Icons" },
   { value: "go", label: "Go", group: "Brands", source: "Simple Icons" },
+  { value: "blood", label: "Blood", group: "Brands", source: "shieldcn" },
   // Lucide utility icons
   { value: "lu:Check", label: "Check", group: "Utility", source: "Lucide" },
   { value: "lu:X", label: "X / Close", group: "Utility", source: "Lucide" },

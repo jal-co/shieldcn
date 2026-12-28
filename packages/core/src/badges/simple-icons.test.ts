@@ -25,7 +25,7 @@ vi.mock("react-dom/server", async (importOriginal) => {
 import { getSimpleIcon } from "./simple-icons"
 
 const RENDERED = ["ri:FaReact", "ri:FaVuejs", "ri:MdHome", "lu:Check", "lu:Star"]
-const BUNDLED = ["react", "github", "npm"]
+const BUNDLED = ["react", "github", "npm", "blood"]
 const MISSING = ["ri:NotARealComponentXyz", "lu:NotARealIconXyz", "definitely-not-a-real-icon"]
 
 /** The path each slug has had since the file started: the cache outlives a run. */
@@ -48,3 +48,9 @@ propTest("an icon is rendered once and never mixed up with another", property(
     }
   },
 ))
+
+propTest("the Blood logo has its brand color", property(gen.constant("blood"), async (slug) => {
+  const found = await getSimpleIcon(slug)
+  expect(found).toMatchObject({ icon: { viewBox: "0 0 452 452" }, defaultColor: "DC1F3A" })
+  expect(found?.icon.isStroke).toBeFalsy()
+}))

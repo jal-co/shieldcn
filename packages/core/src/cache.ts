@@ -525,8 +525,10 @@ export async function cachedFetch<T>(
   try {
     const data = await fetcher()
     if (data !== null) {
-      await clearBackoff(provider)
-      await cacheSet(fullKey, data, ttlSeconds)
+      await Promise.all([
+        clearBackoff(provider),
+        cacheSet(fullKey, data, ttlSeconds),
+      ])
     }
     return data
   } catch (err) {
@@ -654,17 +656,20 @@ export async function cachedFetchStale<T>(
   }
 
   if (data !== null) {
-    await clearBackoff(provider)
+    const writes = [clearBackoff(provider)]
     if (opts?.isError?.(data)) {
       // Terminal error verdict: cache briefly so we don't re-hit the upstream
       // on every request, but never persist it as last-known-good and never
       // clobber an existing good value — so it self-heals fast.
-      await cacheSet(freshKey, data, opts.errorTtl ?? 60)
+      writes.push(cacheSet(freshKey, data, opts.errorTtl ?? 60))
     } else {
       // Good value: refresh both the short-lived and the long-lived copy.
-      await cacheSet(freshKey, data, freshTtl)
-      await cacheSet(staleKey, data, staleTtl)
+      writes.push(
+        cacheSet(freshKey, data, freshTtl),
+        cacheSet(staleKey, data, staleTtl),
+      )
     }
+    await Promise.all(writes)
     return data
   }
 

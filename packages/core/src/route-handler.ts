@@ -27,7 +27,7 @@ import { parseSvg, decodeSvgDataUri } from "./badges/svg-parser"
 import { normalizeSearchParams } from "./normalize-params"
 import { getBrand, applyBrandToParams, getBrandFont, getBrandAsset, type BrandFontKind } from "./brands"
 import { recordBadgeStat } from "./badge-stats"
-import type { BadgeData, BadgeConfig, BadgeStyle, BadgeSize } from "./badges/types"
+import { parseBadgeSize, type BadgeData, type BadgeConfig } from "./badges/types"
 import { resolveVariant } from "./badges/validate"
 
 /**
@@ -1724,7 +1724,7 @@ async function handleBadgeGroup(
     firstSegs.slice(1),
     searchParams.get("style") || searchParams.get("variant") || undefined,
   )
-  const size = (searchParams.get("size") || undefined) as BadgeSize | undefined
+  const size = parseBadgeSize(searchParams.get("size"))
   const mode = (searchParams.get("mode") === "light" ? "light" : "dark") as "light" | "dark"
   const theme = searchParams.get("theme") ?? undefined
   const fontParam = searchParams.get("font") ?? undefined
@@ -1853,7 +1853,7 @@ async function handleBadgeGroup(
         count: segments.length,
         format,
         style,
-        size: size ?? "sm",
+        size,
         mode,
         font: font ?? "inter",
       },
@@ -3511,7 +3511,7 @@ async function handleBadgeGETInner(
     cleanSegments.slice(1),
     searchParams.get("style") || searchParams.get("variant") || undefined,
   )
-  const size = (searchParams.get("size") || undefined) as BadgeSize | undefined
+  const size = parseBadgeSize(searchParams.get("size"))
   const mode = (searchParams.get("mode") === "light" ? "light" : "dark") as "light" | "dark"
   const theme = searchParams.get("theme") ?? undefined
   const fontParam = searchParams.get("font") ?? undefined
@@ -3861,7 +3861,7 @@ async function handleBadgeGETInner(
             subject: badgeSubject(cleanSegments),
             format: "gif",
             style,
-            size: size ?? "sm",
+            size,
             mode,
             animate: gifMode as string,
           },
@@ -3907,7 +3907,7 @@ async function handleBadgeGETInner(
         subject: badgeSubject(cleanSegments),
         format,
         style,
-        size: size ?? "sm",
+        size,
         mode,
         split,
         statusDot,

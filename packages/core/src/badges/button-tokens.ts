@@ -12,6 +12,8 @@
  * dark backgrounds). Light mode available via `?mode=light`.
  */
 
+import type { BadgeSize } from "./types"
+
 // ---------------------------------------------------------------------------
 // Resolved shadcn CSS variable values (oklch → hex)
 // ---------------------------------------------------------------------------
@@ -167,16 +169,15 @@ export interface ButtonSize {
   iconSize: number       // px
 }
 
-export function getButtonSize(size: string): ButtonSize {
+export function getButtonSize(size: BadgeSize): ButtonSize {
   switch (size) {
     case "xs":
       return { height: 24, paddingX: 8, fontSize: 12, gap: 4, iconSize: 12 }
     case "sm":
       return { height: 32, paddingX: 12, fontSize: 14, gap: 6, iconSize: 16 }
+    case "md":
+      return { height: 36, paddingX: 16, fontSize: 14, gap: 8, iconSize: 16 }
     case "lg":
       return { height: 40, paddingX: 24, fontSize: 14, gap: 8, iconSize: 16 }
-    case "default":
-    default:
-      return { height: 36, paddingX: 16, fontSize: 14, gap: 8, iconSize: 16 }
   }
 }

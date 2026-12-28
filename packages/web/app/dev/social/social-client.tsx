@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { frameSvg, GIF_FRAMES, GIF_FRAME_DELAY_MS } from "@shieldcn/core/badges/animate"
+import { DEFAULT_BADGE_SIZE } from "@shieldcn/core/badges/types"
 import { allBadgePaths } from "@/lib/showcase-data"
 
 // ---------------------------------------------------------------------------
@@ -24,7 +25,7 @@ import { allBadgePaths } from "@/lib/showcase-data"
 const VARIANTS = ["default", "secondary", "outline", "ghost", "destructive", "branded"] as const
 type Variant = (typeof VARIANTS)[number]
 
-const SIZES = ["xs", "sm", "default", "lg"] as const
+const SIZES = ["xs", "sm", "md", "lg"] as const
 type Size = (typeof SIZES)[number]
 
 const FONTS = ["inter", "geist", "geist-mono", "jetbrains-mono", "fira-code", "roboto", "space-grotesk"] as const
@@ -87,7 +88,7 @@ function buildSrc(item: BadgeItem, mode: Bg): string {
   const params = new URLSearchParams()
   params.set("variant", item.variant)
   params.set("mode", mode === "black" ? "dark" : "light")
-  if (item.size !== "sm") params.set("size", item.size)
+  if (item.size !== DEFAULT_BADGE_SIZE) params.set("size", item.size)
   if (item.font !== "inter") params.set("font", item.font)
   if (item.animate !== "none") params.set("animate", item.animate)
   if (item.logo) params.set("logo", item.logo)
@@ -98,7 +99,7 @@ function buildGifUrl(item: BadgeItem, mode: Bg): string {
   const params = new URLSearchParams()
   params.set("variant", item.variant)
   params.set("mode", mode === "black" ? "dark" : "light")
-  if (item.size !== "sm") params.set("size", item.size)
+  if (item.size !== DEFAULT_BADGE_SIZE) params.set("size", item.size)
   if (item.font !== "inter") params.set("font", item.font)
   if (item.animate !== "none") params.set("animate", item.animate)
   if (item.logo) params.set("logo", item.logo)
@@ -186,7 +187,7 @@ function buildBaseSrc(item: BadgeItem, mode: Bg): string {
   const params = new URLSearchParams()
   params.set("variant", item.variant)
   params.set("mode", mode === "black" ? "dark" : "light")
-  if (item.size !== "sm") params.set("size", item.size)
+  if (item.size !== DEFAULT_BADGE_SIZE) params.set("size", item.size)
   if (item.font !== "inter") params.set("font", item.font)
   if (item.logo) params.set("logo", item.logo)
   return `${item.path}.svg?${params.toString()}`
@@ -371,7 +372,7 @@ export default function DevSocialClient() {
     const path = normalizePath(input)
     if (!path) return
     if (items.some((b) => b.path === path)) { setInput(""); return }
-    setItems((prev) => [...prev, { id: nextId(), path, variant: "branded", size: "sm", font: "inter", animate: "none", label: "none", labelText: "" }])
+    setItems((prev) => [...prev, { id: nextId(), path, variant: "branded", size: DEFAULT_BADGE_SIZE, font: "inter", animate: "none", label: "none", labelText: "" }])
     setInput("")
   }, [input, items])
 

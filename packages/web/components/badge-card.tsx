@@ -30,11 +30,11 @@ export function BadgeCard({ badge }: BadgeCardProps) {
             <img
               src={adaptUrl(badge.badgePath)}
               alt={badge.title}
-              className="inline-block h-8 max-w-full"
+              className="inline-block h-6 max-w-full"
               loading="lazy"
             />
           ) : (
-            <div className="h-8" />
+            <div className="h-6" />
           )}
         </div>
 

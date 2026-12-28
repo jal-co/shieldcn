@@ -61,6 +61,7 @@ const registry: Record<string, CustomIconEntry> = {
   shipperclub: { file: "shipperclub.svg", color: "000000" },
   notra: { file: "notra.svg", color: "C8B2EE" },
   neon: { file: "neon.svg", color: "37C38F" },
+  blood: { file: "blood.svg", color: "DC1F3A" },
 }
 
 // ---------------------------------------------------------------------------

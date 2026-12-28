@@ -11,11 +11,13 @@ import { gen, property } from "@anomaly/tear/pbt"
 import { propTest } from "@anomaly/tear/pbt/vitest"
 import { afterEach, beforeEach, expect, vi } from "vitest"
 
-const brand = vi.hoisted(() => ({ color: "" }))
+const brand = vi.hoisted(() => ({ color: "", size: "" }))
 vi.mock("./brands", async (original) => ({
   ...(await original<typeof import("./brands")>()),
   getBrand: async (slug: string) =>
-    slug === "github" ? { id: 1, slug, ownerId: "test", name: "GitHub", config: { color: brand.color }, profile: {}, brandMd: null } : null,
+    slug === "github" ? { id: 1, slug, ownerId: "test", name: "GitHub", config: { color: brand.color }, profile: {}, brandMd: null }
+    : slug === "sized" ? { id: 2, slug, ownerId: "test", name: "Sized", config: { size: brand.size }, profile: {}, brandMd: null }
+    : null,
   getBrandAsset: async () => null,
   getBrandFont: async () => null,
 }))
@@ -43,3 +45,12 @@ propTest("only a branded badge of the brand's provider takes its color", propert
   expect(svg.includes(`fill="#${brandColor}"`)).toBe(adopts)
   if (own && v === "branded") expect(svg).toContain(`fill="#${own}"`)
 }).withOptions({ maxRuns: 60 }))
+
+const HEIGHTS = { xs: 24, sm: 32, md: 36, lg: 40 }
+const size = gen.constantFrom("xs", "sm", "md", "lg")
+
+propTest("a brand's size applies until the URL sets one, even the default", property(size, gen.option(size, { nil: null }), async (brandSize, own) => {
+  brand.size = brandSize
+  const svg = await getSvg(`/badge/a-b-blue.svg?brand=sized${own ? `&size=${own}` : ""}`)
+  expect(svg).toMatch(new RegExp(`^<svg[^>]* height="${HEIGHTS[own ?? brandSize]}"`))
+}).withOptions({ maxRuns: 30 }))

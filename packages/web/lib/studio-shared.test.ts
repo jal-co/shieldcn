@@ -167,7 +167,7 @@ propTest(
     const url = new URL(buildGroupUrl({ ...group, badges: [...group.badges, makeBadgeItem({ path: blank })] }, BASE)!)
     const paths = group.badges.map((b) => b.state.path.slice(1, -".svg".length))
     expect(url.pathname).toBe(`/group/${paths.join("+")}.${group.format}`)
-    const defaults = new Map(Object.entries({ variant: "default", size: "sm", theme: "_none", font: "inter", mode: "dark" }))
+    const defaults = new Map(Object.entries({ variant: "default", size: "xs", theme: "_none", font: "inter", mode: "dark" }))
     const { variant, size, theme, font, mode } = group
     const said = Object.entries({ variant, size, theme, font, mode }).filter(([key, value]) => defaults.get(key) !== value)
     expect(Object.fromEntries(url.searchParams)).toEqual(
