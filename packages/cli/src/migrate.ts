@@ -150,12 +150,13 @@ export function convertShieldsUrl(url: string): Migration | null {
   }
 }
 
+const SHIELDS_URL = /https?:\/\/img\.shields\.io\/[^\s)"'>]+/g
+
 /**
  * Find all shields.io URLs in a string and convert them.
  */
 export function migrateAll(content: string): Migration[] {
-  const re = /https?:\/\/img\.shields\.io\/[^\s)"'>]+/g
-  const urls = Array.from(new Set(content.match(re) ?? []))
+  const urls = Array.from(new Set(content.match(SHIELDS_URL) ?? []))
   return urls
     .map(convertShieldsUrl)
     .filter((m): m is Migration => m !== null)
@@ -165,9 +166,6 @@ export function migrateAll(content: string): Migration[] {
  * Replace all shields.io URLs in content with shieldcn URLs.
  */
 export function replaceShieldsUrls(content: string, migrations: Migration[]): string {
-  let result = content
-  for (const m of migrations) {
-    result = result.replaceAll(m.original, m.converted)
-  }
-  return result
+  const converted = new Map(migrations.map((m) => [m.original, m.converted]))
+  return content.replace(SHIELDS_URL, (url) => converted.get(url) ?? url)
 }

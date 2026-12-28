@@ -1,192 +1,78 @@
 /**
  * shieldcn
- * src/badges/render-header.test
+ * badges/render-header.test
  *
- * Unit tests for the repository header renderer + premade background presets.
- * All pure — no network.
+ * Repository headers: every mix of preset, override and text has to give a
+ * valid banner whose text can be read on its background.
  */
 
-import { describe, it, expect } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { expect } from "vitest"
+import { escapeXml, hex, mode, typedWord, validSvg } from "../test-route"
+import { DEFAULT_HEADER_PRESET, HEADER_PRESET_NAMES, resolveHeaderBackground } from "./header-backgrounds"
 import { renderHeader } from "./render-header"
-import {
-  resolveHeaderBackground,
-  HEADER_PRESET_NAMES,
-  DEFAULT_HEADER_PRESET,
-  type HeaderMode,
-} from "./header-backgrounds"
 
-function bg(opts: Partial<Parameters<typeof resolveHeaderBackground>[0]> = {}) {
-  return resolveHeaderBackground({
-    preset: opts.preset ?? null,
-    mode: (opts.mode ?? "dark") as HeaderMode,
-    width: opts.width ?? 1280,
-    height: opts.height ?? 400,
-    radius: opts.radius ?? 24,
-    theme: opts.theme ?? null,
-    bg: opts.bg ?? null,
-    gradient: opts.gradient ?? null,
-    pattern: opts.pattern ?? null,
-    glow: opts.glow ?? null,
-    accent: opts.accent ?? null,
-  })
-}
+type Background = Partial<Parameters<typeof resolveHeaderBackground>[0]>
+const background = (opts: Background = {}) =>
+  resolveHeaderBackground({ preset: null, mode: "dark", width: 1280, height: 400, radius: 24, theme: null, bg: null, gradient: null, pattern: null, glow: null, accent: null, ...opts })
+const header = (over: Partial<Parameters<typeof renderHeader>[0]> = {}) =>
+  validSvg(renderHeader({ title: "My Project", width: 1280, height: 400, mode: "dark", align: "center", radius: 24, background: background(), ...over }))
 
-describe("resolveHeaderBackground", () => {
-  it("ships a sensible default preset", () => {
-    expect(HEADER_PRESET_NAMES).toContain(DEFAULT_HEADER_PRESET)
-    const r = bg({ preset: null })
-    expect(r.layers).toContain("<rect")
-    expect(r.accent.startsWith("#")).toBe(true)
-  })
+const preset = gen.constantFrom(...HEADER_PRESET_NAMES)
+const maybe = <T,>(g: import("@anomaly/tear/pbt").Gen<T>) => gen.option(g, { nil: null })
 
-  it("renders valid fragments for every preset in both modes", () => {
-    for (const name of HEADER_PRESET_NAMES) {
-      for (const mode of ["dark", "light"] as HeaderMode[]) {
-        const r = bg({ preset: name, mode })
-        // Every preset except `transparent` paints a full-canvas surface.
-        if (name !== "transparent") {
-          expect(r.layers, `${name}/${mode} layers`).toContain("<rect")
-        }
-        expect(r.layers).not.toContain("NaN")
-        expect(r.defs).not.toContain("NaN")
-        // Contrast follows the mode (neutral surfaces in both).
-        expect(r.isLight).toBe(mode === "light")
-        expect(r.border.startsWith("#")).toBe(true)
-      }
-    }
-  })
+propTest("every preset draws in both modes with ink that suits it", property(
+  preset, mode, maybe(gen.constantFrom("dots", "grid", "none")), maybe(hex), maybe(gen.constantFrom("blue", "rose", "zinc")),
+  (name, m, pattern, glow, theme) => {
+    const bg = background({ preset: name, mode: m, pattern, glow, theme })
+    expect(bg.isLight).toBe(m === "light")
+    expect(bg.layers.includes("<rect")).toBe(name !== "transparent" || bg.defs.includes("<pattern") || glow !== null)
+    if (pattern) expect(bg.defs.includes("<pattern")).toBe(pattern !== "none")
+    if (glow) expect(bg.defs).toContain("radialGradient")
+    expect(header({ background: bg, mode: m })).toContain(m === "light" ? "#18181b" : "#fafafa")
+  },
+))
 
-  it("transparent preset paints no surface fill", () => {
-    const r = bg({ preset: "transparent" })
-    expect(r.layers).not.toContain("<rect")
-  })
+propTest("a solid background picks its ink by its own brightness, not the mode's", property(hex, mode, (color, m) => {
+  const bg = background({ bg: color, mode: m })
+  expect(bg.layers).toContain(`#${color}`)
+  const channels = [0, 2, 4].map((i) => parseInt(color.slice(i, i + 2), 16))
+  if (Math.min(...channels) > 0xb4) expect(bg.isLight).toBe(true)
+  if (Math.max(...channels) < 0x60) expect(bg.isLight).toBe(false)
+}))
 
-  it("derives a themed accent from the theme param", () => {
-    const blue = bg({ theme: "blue" })
-    const zinc = bg({ theme: "zinc" })
-    expect(blue.accent).not.toBe(zinc.accent)
-  })
+propTest("a gradient uses the colors it was given", property(hex, hex, gen.int({ min: 0, max: 360 }), (a, b, angle) => {
+  const { defs } = background({ gradient: `${a},${b},${angle}` })
+  expect(defs).toContain("linearGradient")
+  expect(defs).toContain(`#${a}`)
+  expect(defs).toContain(`#${b}`)
+}))
 
-  it("applies a custom gradient override", () => {
-    const r = bg({ gradient: "ff0000,00ff00,45" })
-    expect(r.defs).toContain("linearGradient")
-    expect(r.defs).toContain("#ff0000")
-    expect(r.defs).toContain("#00ff00")
-  })
+propTest("an unknown preset is the default one, and a theme changes the accent", property(typedWord, (word) => {
+  expect(background({ preset: `no-${word}` })).toEqual(background({ preset: DEFAULT_HEADER_PRESET }))
+  expect(background()).toEqual(background({ preset: DEFAULT_HEADER_PRESET }))
+  expect(background({ theme: "blue" }).accent).not.toBe(background({ theme: "zinc" }).accent)
+}))
 
-  it("applies a solid bg override and recomputes contrast", () => {
-    const light = bg({ bg: "ffffff", mode: "dark" })
-    expect(light.layers).toContain("#ffffff")
-    expect(light.isLight).toBe(true)
-    const dark = bg({ bg: "000000", mode: "light" })
-    expect(dark.isLight).toBe(false)
-  })
+propTest("text is shown as typed, on the side asked for", property(typedWord, typedWord, gen.constantFrom<"center" | "left">("center", "left"), gen.int({ min: 0, max: 120 }), gen.bool(), (title, subtitle, align, radius, watermark) => {
+  const svg = header({ title, subtitle, align, radius, watermark })
+  expect(svg).toContain(escapeXml(title))
+  expect(svg).toContain(escapeXml(subtitle))
+  expect(svg).toContain(`text-anchor="${align === "left" ? "start" : "middle"}"`)
+  expect(svg).toContain(`rx="${radius}"`)
+  expect(svg.includes("shieldcn.dev")).toBe(watermark && !title.includes("shieldcn.dev"))
+}).example(["A & B", "<x>", "center", 0, false]))
 
-  it("supports pattern overrides and pattern=none", () => {
-    const dots = bg({ pattern: "dots" })
-    expect(dots.defs).toContain("<pattern")
-    expect(dots.defs).toContain("<circle")
-    const grid = bg({ pattern: "grid" })
-    expect(grid.defs).toContain("<pattern")
-    const none = bg({ preset: "dots", pattern: "none" })
-    expect(none.defs).not.toContain("<pattern")
-  })
+propTest("a title too long for its banner is cut with an ellipsis", property(gen.int({ min: 1, max: 80 }), (words) => {
+  const svg = header({ title: "word ".repeat(words).trim(), width: 600, height: 300 })
+  if (words <= 2) expect(svg).not.toContain("…")
+  if (words >= 40) expect(svg).toContain("…")
+}))
 
-  it("adds a spotlight glow via ?glow", () => {
-    const r = bg({ glow: "3b82f6" })
-    expect(r.defs).toContain("radialGradient")
-  })
-
-  it("falls back to the default preset for an unknown name", () => {
-    const unknown = bg({ preset: "definitely-not-a-preset" })
-    const def = bg({ preset: DEFAULT_HEADER_PRESET })
-    expect(unknown.accent).toBe(def.accent)
-  })
-})
-
-describe("renderHeader", () => {
-  function render(over: Partial<Parameters<typeof renderHeader>[0]> = {}) {
-    return renderHeader({
-      title: over.title ?? "My Project",
-      subtitle: over.subtitle,
-      width: over.width ?? 1280,
-      height: over.height ?? 400,
-      mode: over.mode ?? "dark",
-      align: over.align ?? "center",
-      radius: over.radius ?? 24,
-      background: over.background ?? bg(),
-      logo: over.logo,
-      fontFamily: over.fontFamily,
-      titleColor: over.titleColor,
-      subtitleColor: over.subtitleColor,
-      border: over.border,
-      watermark: over.watermark,
-    })
-  }
-
-  it("renders a valid SVG with the title", () => {
-    const svg = render({ title: "Acme Toolkit", subtitle: "Build faster" })
-    expect(svg.startsWith("<svg")).toBe(true)
-    expect(svg).toContain('role="img"')
-    expect(svg).toContain("Acme Toolkit")
-    expect(svg).toContain("Build faster")
-    expect(svg).not.toContain("NaN")
-    expect(svg).toContain('width="1280"')
-    expect(svg).toContain('height="400"')
-  })
-
-  it("escapes special characters in title/subtitle", () => {
-    const svg = render({ title: "A & B", subtitle: "<x>" })
-    expect(svg).toContain("A &amp; B")
-    expect(svg).toContain("&lt;x&gt;")
-    expect(svg).not.toContain("<x>")
-  })
-
-  it("centers by default and left-aligns on request", () => {
-    expect(render({ align: "center" })).toContain('text-anchor="middle"')
-    expect(render({ align: "left" })).toContain('text-anchor="start"')
-  })
-
-  it("uses dark text on light backgrounds", () => {
-    const svg = render({ background: bg({ mode: "light" }), mode: "light" })
-    expect(svg).toContain("#18181b")
-  })
-
-  it("uses light text on dark backgrounds", () => {
-    const svg = render({ background: bg({ mode: "dark" }), mode: "dark" })
-    expect(svg).toContain("#fafafa")
-  })
-
-  it("embeds an image logo via data URI", () => {
-    const svg = render({
-      logo: { imageDataUri: "data:image/png;base64,AAAA" },
-    })
-    expect(svg).toContain("<image")
-    expect(svg).toContain("data:image/png;base64,AAAA")
-  })
-
-  it("embeds a path icon logo with the given color", () => {
-    const svg = render({
-      logo: { icon: { viewBox: "0 0 24 24", path: "M0 0h24v24H0z" }, color: "ff0000" },
-    })
-    expect(svg).toContain("M0 0h24v24H0z")
-    expect(svg).toContain("#ff0000")
-  })
-
-  it("wraps and ellipsizes an overly long title", () => {
-    const longTitle = "word ".repeat(60).trim()
-    const svg = render({ title: longTitle, width: 600, height: 300 })
-    expect(svg).toContain("…")
-    expect(svg).not.toContain("NaN")
-  })
-
-  it("adds a watermark only when requested", () => {
-    expect(render({ watermark: true })).toContain("shieldcn.dev")
-    expect(render({ watermark: false })).not.toContain("shieldcn.dev")
-  })
-
-  it("respects the corner radius in the clip path", () => {
-    const svg = render({ radius: 0 })
-    expect(svg).toContain('rx="0"')
-  })
-})
+propTest("a logo is drawn in its color, or embedded as it is", property(hex, (color) => {
+  const icon = header({ logo: { icon: { viewBox: "0 0 24 24", path: "M0 0h24v24H0z" }, color } })
+  expect(icon).toContain("M0 0h24v24H0z")
+  expect(icon).toContain(`#${color}`)
+  expect(header({ logo: { imageDataUri: "data:image/png;base64,AAAA" } })).toMatch(/<image[^>]*data:image\/png;base64,AAAA/)
+}))

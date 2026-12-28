@@ -1,134 +1,83 @@
 /**
  * shieldcn
- * lib/providers/skills.test
+ * providers/skills.test
  *
- * Verifies the skills.sh provider against the v1 API:
- * - Direct lookup: `/api/v1/skills/{source}/{skill}` for installs
- * - Leaderboard: `/api/v1/skills?view=...&page=...` for rank/trending/hot
+ * skills.sh installs, and a skill's place on each leaderboard. A place is
+ * counted over the pages before it, up to the tenth.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { getSkillsInstalls, getSkillsRank, getSkillsTrending, getSkillsHot } from "./skills"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { afterEach, expect, vi } from "vitest"
+import { formatCount } from "../format"
 
-interface PageSkill {
-  id: string
-  source: string
-  skillId: string
-  slug: string
-  name: string
-  installs: number
+vi.mock("@vercel/oidc", () => ({ getVercelOidcToken: async () => null }))
+
+afterEach(() => vi.unstubAllGlobals())
+
+interface Skill { source: string; skillId: string; installs: number }
+
+const API_VERSIONS = {
+  v1: (data: Skill[], hasMore: boolean) => ({ data, pagination: { hasMore } }),
+  legacy: (skills: Skill[], hasMore: boolean) => ({ skills, hasMore }),
 }
 
-const s = (source: string, skillId: string, installs: number): PageSkill => ({
-  id: `${source}/${skillId}`,
-  source,
-  skillId,
-  slug: skillId,
-  name: skillId,
-  installs,
-})
-
-const ALL_TIME: PageSkill[][] = [
-  [
-    s("vercel-labs/agent-skills", "vercel-react-best-practices", 389226),
-    s("vercel-labs/agent-skills", "web-design-guidelines", 96576),
-  ],
-  [
-    s("remotion-dev/skills", "remotion-best-practices", 17700),
-    s("anthropics/skills", "frontend-design", 6900),
-  ],
-]
-
-const TRENDING: PageSkill[][] = [[s("vercel-labs/agent-skills", "vercel-react-best-practices", 5)]]
-const HOT: PageSkill[][] = [
-  [s("x/y", "a", 9)],
-  [s("vercel-labs/agent-skills", "vercel-react-best-practices", 5)],
-]
-
-// Flat map of direct lookups: id → skill detail.
-// Only the all-time board carries canonical install counts.
-const DIRECT: Record<string, { id: string; installs: number }> = {}
-for (const page of ALL_TIME) {
-  for (const skill of page) {
-    DIRECT[skill.id] = { id: skill.id, installs: skill.installs }
-  }
+/** The provider with an empty cache, asking a skills.sh with `pages` on one board, nothing on the others, and direct lookups if `direct`. */
+function stubSkills(view: string, pages: Skill[][], { version = "v1", direct = false }: { version?: keyof typeof API_VERSIONS; direct?: boolean } = {}) {
+  vi.stubGlobal("fetch", async (raw: string) => {
+    const url = new URL(raw)
+    if (url.pathname !== "/api/v1/skills") {
+      const skill = pages.flat().find((s) => url.pathname === `/api/v1/skills/${s.source}/${s.skillId}`)
+      return direct && skill ? Response.json(skill) : Response.json({ error: "not_found" }, { status: 404 })
+    }
+    const page = Number(url.searchParams.get("page"))
+    const board = url.searchParams.get("view") === view ? pages : []
+    return Response.json(API_VERSIONS[version](board[page] ?? [], page < board.length - 1))
+  })
+  vi.resetModules()
+  return import("./skills")
 }
 
-beforeEach(() => {
-  // Mock @vercel/oidc to return no token (unauthenticated in tests)
-  vi.mock("@vercel/oidc", () => ({
-    getVercelOidcToken: async () => null,
-  }))
+const sizes = gen.array(gen.int({ min: 1, max: 4 }), { minLength: 1, maxLength: 12 })
+/** Pages of skills, no two alike, though some share a name or a source. */
+const board = (pageSizes: number[]): Skill[][] => {
+  let n = 0
+  return pageSizes.map((size) =>
+    Array.from({ length: size }, () => ({ source: `owner/repo${n % 3}`, skillId: `skill${Math.floor(n / 3)}`, installs: 1234 * n++ })),
+  )
+}
+const BOARDS = [
+  ["all-time", "skill rank", "getSkillsRank"],
+  ["trending", "trending", "getSkillsTrending"],
+  ["hot", "hot", "getSkillsHot"],
+] as const
 
-  const board: Record<string, PageSkill[][]> = { "all-time": ALL_TIME, trending: TRENDING, hot: HOT }
+propTest("a skill's place counts everyone before it, on its own board", property(
+  gen.constantFrom(...BOARDS), sizes, gen.int({ min: 0, max: 47 }), gen.constantFrom<keyof typeof API_VERSIONS>("v1", "legacy"),
+  async ([view, label, badge], pageSizes, pick, version) => {
+    const pages = board(pageSizes)
+    const { [badge]: place } = await stubSkills(view, pages, { version })
+    const all = pages.flat()
+    const at = pick % all.length
+    const { source, skillId } = all[at]
+    const [owner, repo] = source.split("/")
+    const reachable = at < pages.slice(0, 10).flat().length
 
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    // Direct skill lookup: /api/v1/skills/{owner}/{repo}/{skill}
-    const directMatch = url.match(/\/api\/v1\/skills\/([^?][^/]+\/[^/]+\/[^/]+)$/)
-    if (directMatch) {
-      const id = directMatch[1]
-      const detail = DIRECT[id]
-      if (!detail) return new Response(JSON.stringify({ error: "not_found" }), { status: 404 })
-      return new Response(JSON.stringify(detail), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      })
-    }
+    expect(await place(owner, repo, skillId)).toEqual(
+      reachable ? { label, value: `#${at + 1}`, link: `https://www.skills.sh/${source}/${skillId}` } : null,
+    )
+    expect(await place(owner, "elsewhere", skillId)).toBeNull()
+  },
+))
 
-    // Leaderboard: /api/v1/skills?view=...&page=...
-    const leaderboardMatch = url.match(/\/api\/v1\/skills\?/)
-    if (leaderboardMatch) {
-      const u = new URL(url)
-      const view = u.searchParams.get("view") ?? "all-time"
-      const pageNum = Number(u.searchParams.get("page") ?? "0")
-      const pages = board[view] ?? []
-      const data = pages[pageNum] ?? []
-      const hasMore = pageNum < pages.length - 1
-      return new Response(JSON.stringify({ data, pagination: { hasMore } }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      })
-    }
-
-    return new Response("not found", { status: 404 })
-  }))
-})
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-})
-
-describe("skills.sh provider", () => {
-  it("reads installs via direct v1 lookup (formatted)", async () => {
-    const data = await getSkillsInstalls("vercel-labs", "agent-skills", "vercel-react-best-practices")
-    expect(data?.label).toBe("installs")
-    expect(data?.value).toBe("389.2k")
-    expect(data?.link).toBe("https://www.skills.sh/vercel-labs/agent-skills/vercel-react-best-practices")
+propTest("installs come from the skill itself, or from the leaderboard without it", property(sizes, gen.int({ min: 0, max: 47 }), gen.bool(), async (pageSizes, pick, direct) => {
+  // Ten requests are allowed at once, and the direct lookup is the first of them.
+  const pages = board(pageSizes.slice(0, 9))
+  const { getSkillsInstalls } = await stubSkills("all-time", pages, { direct })
+  const { source, skillId, installs } = pages.flat()[pick % pages.flat().length]
+  const [owner, repo] = source.split("/")
+  expect(await getSkillsInstalls(owner, repo, skillId)).toEqual({
+    label: "installs", value: formatCount(installs), link: `https://www.skills.sh/${source}/${skillId}`,
   })
-
-  it("ranks the top skill #1", async () => {
-    const data = await getSkillsRank("vercel-labs", "agent-skills", "vercel-react-best-practices")
-    expect(data?.label).toBe("skill rank")
-    expect(data?.value).toBe("#1")
-  })
-
-  it("computes 1-based rank across pages and matches by source + skillId", async () => {
-    const data = await getSkillsRank("anthropics", "skills", "frontend-design")
-    expect(data?.value).toBe("#4")
-  })
-
-  it("returns null when a skill isn't found", async () => {
-    const data = await getSkillsInstalls("nope", "nope", "missing-skill-xyz")
-    expect(data).toBeNull()
-  })
-
-  it("reads trending and hot positions from their own boards", async () => {
-    const trending = await getSkillsTrending("vercel-labs", "agent-skills", "vercel-react-best-practices")
-    expect(trending?.label).toBe("trending")
-    expect(trending?.value).toBe("#1")
-    const hot = await getSkillsHot("vercel-labs", "agent-skills", "vercel-react-best-practices")
-    expect(hot?.label).toBe("hot")
-    expect(hot?.value).toBe("#2")
-  })
-})
+  expect(await getSkillsInstalls(owner, repo, "missing")).toBeNull()
+}))

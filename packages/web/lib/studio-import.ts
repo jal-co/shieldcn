@@ -54,6 +54,8 @@ interface ImgRef {
   link?: string
   width?: string
   themeAware: boolean
+  /** Every image a <picture> offers. */
+  sources?: string[]
 }
 
 // ---------------------------------------------------------------------------
@@ -81,6 +83,7 @@ function classifyUrl(src: string, baseUrl: string): ImgKind {
   if (!u) return "image"
   const ext = /\.(svg|png)$/i.test(u.pathname)
   if (!ext) return "image"
+  try { decodeURIComponent(u.pathname) } catch { return "image" }
   const first = u.pathname.split("/").filter(Boolean)[0]
   if (first === "header") return "header"
   if (first === "group") return "group"
@@ -126,6 +129,7 @@ function badgeItemFromUrl(ref: ImgRef, baseUrl: string): BadgeItem {
     labelTextColor: q.get("labelTextColor") || "",
     labelOpacity: q.get("labelOpacity") || "",
     gradient: q.get("gradient") || "",
+    brand: q.get("brand") || "",
     linkUrl: ref.link || "",
   }
   return { id: newId("badge"), alt: ref.alt || "badge", state }
@@ -145,7 +149,7 @@ function groupBlockFromUrl(ref: ImgRef, align: Alignment, baseUrl: string): Grou
     align,
     alt: ref.alt || "badge group",
     link: ref.link || undefined,
-    variant: q.get("variant") || "secondary",
+    variant: q.get("variant") || "default",
     size: parseBadgeSize(q.get("size")),
     theme: q.get("theme") || "_none",
     font: q.get("font") || "inter",
@@ -296,6 +300,23 @@ function contributorsStateFromUrl(u: URL): ContributorsState {
 // Image refs → blocks (groups adjacent badges into one Badges block)
 // ---------------------------------------------------------------------------
 
+/** An image's URL without the mode, which a theme-aware block sets itself. */
+function withoutMode(src: string, baseUrl: string): string {
+  const u = toUrl(src, baseUrl)
+  u?.searchParams.delete("mode")
+  return u?.href ?? src
+}
+
+/**
+ * An image block has one source, a badges block one theme setting, and a theme-aware block one image
+ * that only changes mode, so not every picture fits.
+ */
+function blocksKeepThemes(refs: ImgRef[], baseUrl: string): boolean {
+  const themed = (kind: ImgKind) => refs.filter(ref => classifyUrl(ref.src, baseUrl) === kind).map(ref => ref.themeAware)
+  const oneImage = refs.every(ref => new Set(ref.sources?.map(src => withoutMode(src, baseUrl))).size < 2)
+  return oneImage && !themed("image").includes(true) && new Set(themed("badge")).size < 2
+}
+
 function blocksFromImageRefs(refs: ImgRef[], align: Alignment, baseUrl: string): Block[] {
   const out: Block[] = []
   let badges: BadgeItem[] = []
@@ -346,29 +367,22 @@ function imageRefsFromHtml(html: string): { refs: ImgRef[]; align: Alignment } {
   const align = ((aligned?.getAttribute("align") || "left") as Alignment)
   const refs: ImgRef[] = []
 
-  doc.querySelectorAll("picture").forEach(pic => {
-    const dark = pic.querySelector('source[media*="dark"]')?.getAttribute("srcset")
-    const img = pic.querySelector("img")
+  doc.querySelectorAll("picture, img").forEach(el => {
+    const isPicture = el.matches("picture")
+    if (!isPicture && el.closest("picture")) return
+    const img = isPicture ? el.querySelector("img") : el
+    const dark = isPicture ? el.querySelector('source[media*="dark"]')?.getAttribute("srcset") : undefined
     const src = dark || img?.getAttribute("src") || ""
     if (!src) return
     refs.push({
       src,
       alt: img?.getAttribute("alt") || "",
-      link: pic.closest("a")?.getAttribute("href") || undefined,
-      themeAware: true,
-    })
-  })
-
-  doc.querySelectorAll("img").forEach(img => {
-    if (img.closest("picture")) return
-    const src = img.getAttribute("src") || ""
-    if (!src) return
-    refs.push({
-      src,
-      alt: img.getAttribute("alt") || "",
-      link: img.closest("a")?.getAttribute("href") || undefined,
-      width: img.getAttribute("width") || undefined,
-      themeAware: false,
+      link: el.closest("a")?.getAttribute("href") || undefined,
+      width: isPicture ? undefined : img?.getAttribute("width") || undefined,
+      themeAware: isPicture,
+      sources: isPicture
+        ? [...el.querySelectorAll("source, img")].map(s => s.getAttribute(s.matches("img") ? "src" : "srcset") || "").filter(Boolean)
+        : undefined,
     })
   })
 
@@ -378,6 +392,16 @@ function imageRefsFromHtml(html: string): { refs: ImgRef[]; align: Alignment } {
 // ---------------------------------------------------------------------------
 // Paragraph (markdown image) extraction
 // ---------------------------------------------------------------------------
+
+/**
+ * HTML without a block element around it, such as a bare <picture>, is a paragraph to CommonMark.
+ * One with a line break stays Markdown, because a badges block can't hold the break.
+ */
+function isInlineHtml(node: MdNode): boolean {
+  const children = node.children ?? []
+  return children.some(c => c.type === "html")
+    && children.every(c => (c.type === "html" && !/^<br\b/i.test(c.value ?? "")) || (c.type === "text" && !c.value?.trim()))
+}
 
 /** If a paragraph is purely image(s)/linked-image(s) with no real text, pull them out. */
 function imageRefsFromParagraph(node: MdNode): ImgRef[] | null {
@@ -466,9 +490,10 @@ export function markdownToDocument(md: string, baseUrl: string): Block[] {
 
     if (node.type === "table") {
       special = [tableBlockFromNode(node, md)]
-    } else if (node.type === "html" && node.value) {
-      const { refs, align } = imageRefsFromHtml(node.value)
-      special = refs.length ? blocksFromImageRefs(refs, align, baseUrl) : null
+    } else if (node.type === "html" || (node.type === "paragraph" && isInlineHtml(node))) {
+      const html = node.position ? md.slice(node.position.start.offset, node.position.end.offset) : node.value ?? ""
+      const { refs, align } = imageRefsFromHtml(html)
+      special = refs.length && blocksKeepThemes(refs, baseUrl) ? blocksFromImageRefs(refs, align, baseUrl) : null
     } else if (node.type === "paragraph") {
       const refs = imageRefsFromParagraph(node)
       special = refs ? blocksFromImageRefs(refs, "left", baseUrl) : null

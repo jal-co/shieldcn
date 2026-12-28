@@ -12,7 +12,7 @@
  */
 
 import { lookup as dnsLookup } from "node:dns/promises"
-import { isIP } from "node:net"
+import { BlockList, isIP } from "node:net"
 
 const DEFAULT_MAX_BYTES = 5_000_000 // 5 MB
 const DEFAULT_MAX_REDIRECTS = 5
@@ -52,12 +52,18 @@ function isPrivateIpv4(ip: string): boolean {
   return false
 }
 
+const globalIpv6 = new BlockList()
+globalIpv6.addSubnet("2000::", 3, "ipv6") // the only range assigned to public hosts
+
+const specialIpv6 = new BlockList()
+specialIpv6.addSubnet("2001::", 23, "ipv6") // IETF protocols, incl. Teredo tunnels
+specialIpv6.addSubnet("2001:db8::", 32, "ipv6") // documentation
+specialIpv6.addSubnet("2002::", 16, "ipv6") // 6to4, wraps an IPv4 address
+specialIpv6.addSubnet("3fff::", 20, "ipv6") // documentation
+
 /** True for an IPv6 address inside a private, loopback, link-local, or otherwise non-public range. */
 function isPrivateIpv6(ip: string): boolean {
   const normalized = ip.toLowerCase()
-  if (normalized === "::1" || normalized === "::") return true // loopback / unspecified
-  if (normalized.startsWith("fe80:") || normalized.startsWith("fe8") || normalized.startsWith("fe9") || normalized.startsWith("fea") || normalized.startsWith("feb")) return true // fe80::/10 link-local
-  if (/^f[cd][0-9a-f]{2}:/.test(normalized)) return true // fc00::/7 unique local
 
   // IPv4-mapped (::ffff:a.b.c.d) — validate the embedded IPv4 instead. The
   // WHATWG URL parser canonicalizes the mapped address into two hex hextets
@@ -73,9 +79,7 @@ function isPrivateIpv6(ip: string): boolean {
     return isPrivateIpv4(dotted)
   }
 
-  if (normalized.startsWith("2001:db8:")) return true // documentation range
-  if (normalized.startsWith("64:ff9b::")) return true // NAT64
-  return false
+  return !globalIpv6.check(normalized, "ipv6") || specialIpv6.check(normalized, "ipv6")
 }
 
 function isPrivateIp(ip: string): boolean {

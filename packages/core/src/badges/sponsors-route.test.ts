@@ -1,393 +1,144 @@
 /**
  * shieldcn
- * src/badges/sponsors-route.test
+ * badges/sponsors-route.test
  *
- * End-to-end: handleBadgeGET routes /sponsors/{login} through the GitHub
- * Sponsors-list provider (GraphQL, mocked) and renders the avatar-grid SVG.
- * Avatar images are fetched and inlined as base64 data URIs (mocked, no
- * network).
+ * /sponsors/{login}: which sponsors are shown and in which tier. The list comes
+ * from GitHub's API, or from the public page when there is no token for it; the
+ * featured ones are only ever on the page.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { handleBadgeGET } from "../route-handler"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { afterEach, beforeEach, expect, vi } from "vitest"
 import { parseFeaturedSponsors, parseSponsorsWall } from "../providers/github"
-
-// A 1x1 transparent PNG (smallest valid raster the inliner will accept).
-const PNG_1x1 = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-  "base64",
-)
-
-function sponsorNode(i: number) {
-  return {
-    __typename: "User",
-    login: `sponsor${i}`,
-    name: `Sponsor ${i}`,
-    avatarUrl: `https://avatars.githubusercontent.com/u/${i}?s=160`,
-    url: `https://github.com/sponsor${i}`,
-  }
-}
-
-/**
- * Stub fetch for an account with 4 sponsors whose public page features
- * sponsor2 + sponsor4 (so special=[2,4], middle=[1,3]). Used by the
- * separator / tier-filter tests.
- */
-function stubFeaturedFetch() {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === "https://api.github.com/graphql" && init?.method === "POST") {
-        return new Response(
-          JSON.stringify({
-            data: {
-              repositoryOwner: {
-                __typename: "User",
-                sponsors: {
-                  totalCount: 4,
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                  nodes: [sponsorNode(1), sponsorNode(2), sponsorNode(3), sponsorNode(4)],
-                },
-              },
-            },
-          }),
-          { status: 200 },
-        )
-      }
-      if (url.startsWith("https://github.com/sponsors/")) {
-        return new Response(
-          `<h4>Featured sponsors</h4><img alt="@sponsor2"><img alt="@sponsor4"><h4>Current sponsors 4</h4>`,
-          { status: 200, headers: { "content-type": "text/html" } },
-        )
-      }
-      if (url.startsWith("https://avatars.githubusercontent.com/")) {
-        return new Response(PNG_1x1, { status: 200, headers: { "content-type": "image/png" } })
-      }
-      return new Response("not found", { status: 404 })
-    }),
-  )
-}
-
-// Most tests exercise the GraphQL list path; that path is only attempted when a
-// (potentially-scoped) token is configured, so set one for the suite.
-const SAVED_TOK = process.env.SPONSORS_GITHUB_TOKEN
-const SAVED_GH = process.env.GITHUB_TOKEN
+import { AVATAR, get, getSvg } from "../test-route"
 
 beforeEach(() => {
-  process.env.SPONSORS_GITHUB_TOKEN = "ghp_test"
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      // GitHub Sponsors-list GraphQL (the list query asks for `nodes`).
-      if (url === "https://api.github.com/graphql" && init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as { query: string; variables?: { login?: string } }
-        const login = body.variables?.login ?? ""
-        if (!body.query.includes("nodes")) {
-          return new Response(JSON.stringify({ data: { repositoryOwner: null } }), { status: 200 })
-        }
-        const repositoryOwner =
-          login === "jal-co"
-            ? {
-                __typename: "User",
-                sponsors: {
-                  totalCount: 5,
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                  nodes: [sponsorNode(1), sponsorNode(2), sponsorNode(3)],
-                },
-              }
-            : login === "empty"
-              ? {
-                  __typename: "User",
-                  sponsors: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
-                }
-              : null
-        return new Response(JSON.stringify({ data: { repositoryOwner } }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        })
-      }
-
-      // Avatar image fetches → small PNG.
-      if (url.startsWith("https://avatars.githubusercontent.com/")) {
-        return new Response(PNG_1x1, { status: 200, headers: { "content-type": "image/png" } })
-      }
-
-      return new Response("not found", { status: 404 })
-    }),
-  )
+  vi.stubEnv("SPONSORS_GITHUB_TOKEN", "ghp_test")
+  vi.stubEnv("GITHUB_TOKEN", "")
 })
-
 afterEach(() => {
   vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-  if (SAVED_TOK === undefined) delete process.env.SPONSORS_GITHUB_TOKEN
-  else process.env.SPONSORS_GITHUB_TOKEN = SAVED_TOK
-  if (SAVED_GH === undefined) delete process.env.GITHUB_TOKEN
-  else process.env.GITHUB_TOKEN = SAVED_GH
+  vi.unstubAllEnvs()
 })
 
-describe("handleBadgeGET /sponsors", () => {
-  it("returns sponsor data as JSON", async () => {
-    const req = new Request("https://x.dev/sponsors/jal-co.json")
-    const res = await handleBadgeGET(req, ["sponsors", "jal-co.json"])
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as {
-      type: string
-      login: string
-      totalCount: number
-      publicCount: number
-      sponsors: { login: string }[]
+// Lists are cached by account, so each run asks about one of its own.
+let run = 0
+
+const avatar = (login: string, i = 0) => `<img src="https://avatars.githubusercontent.com/u/${i}?${i % 2 ? "s=60&v=4" : "v=4"}" alt="@${login}">`
+const page = ({ featured = [], current = [], past = [] }: Record<string, string[]>) =>
+  [
+    avatar("maintainer"),
+    featured.length ? `<h4>Featured sponsors</h4>${featured.map(avatar).join("")}` : "",
+    current.length ? `<h4>Current sponsors ${current.length}</h4>${current.map(avatar).join("")}` : "",
+    past.length ? `<h4>Past sponsors</h4>${past.map(avatar).join("")}` : "",
+    `<h4>Featured work</h4>${avatar("notasponsor")}`,
+  ].join("")
+
+interface Account { logins: string[] | null; featured?: string[]; total?: number }
+
+/** GitHub for one account. `logins: null` is an account that doesn't exist. */
+function stubGitHub({ logins, featured = [], total }: Account) {
+  const listTokens: string[] = []
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url === "https://api.github.com/graphql") {
+      listTokens.push(new Headers(init!.headers).get("authorization") ?? "")
+      return Response.json({ data: { repositoryOwner: logins && {
+        __typename: "User",
+        sponsors: {
+          totalCount: total ?? logins.length,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: logins.map((login, i) => ({ __typename: "User", login, name: null, avatarUrl: `https://avatars.githubusercontent.com/u/${i}?s=160`, url: `https://github.com/${login}` })),
+        },
+      } } })
     }
-    expect(body.type).toBe("sponsors")
-    expect(body.login).toBe("jal-co")
-    expect(body.totalCount).toBe(5)
-    expect(body.publicCount).toBe(3)
-    expect(body.sponsors.map((s) => s.login)).toEqual(["sponsor1", "sponsor2", "sponsor3"])
-  })
-
-  it("uses SPONSORS_GITHUB_TOKEN for the list query when set", async () => {
-    // Listing sponsor nodes needs read:user, which the zero-scope pool lacks —
-    // a dedicated maintainer token must be used for the GraphQL list call.
-    const prev = process.env.SPONSORS_GITHUB_TOKEN
-    process.env.SPONSORS_GITHUB_TOKEN = "ghp_override_token"
-    let listAuth: string | null = null
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init?: RequestInit) => {
-        if (url === "https://api.github.com/graphql" && init?.method === "POST") {
-          const headers = (init.headers ?? {}) as Record<string, string>
-          const body = JSON.parse(String(init.body)) as { query: string }
-          if (body.query.includes("nodes")) listAuth = headers.Authorization ?? null
-          return new Response(
-            JSON.stringify({
-              data: {
-                repositoryOwner: {
-                  __typename: "User",
-                  sponsors: { totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [sponsorNode(1)] },
-                },
-              },
-            }),
-            { status: 200 },
-          )
-        }
-        if (url.startsWith("https://avatars.githubusercontent.com/")) {
-          return new Response(PNG_1x1, { status: 200, headers: { "content-type": "image/png" } })
-        }
-        return new Response("not found", { status: 404 })
-      }),
-    )
-    try {
-      // Unique login so the list isn't served from another test's cache entry.
-      const res = await handleBadgeGET(new Request("https://x.dev/sponsors/token-override-acct.json"), ["sponsors", "token-override-acct.json"])
-      expect(res.status).toBe(200)
-      expect(listAuth).toBe("Bearer ghp_override_token")
-    } finally {
-      if (prev === undefined) delete process.env.SPONSORS_GITHUB_TOKEN
-      else process.env.SPONSORS_GITHUB_TOKEN = prev
+    if (url.startsWith("https://github.com/sponsors/")) {
+      return logins ? new Response(page({ featured, current: logins }), { headers: { "content-type": "text/html" } }) : new Response("", { status: 404 })
     }
+    if (url.startsWith("https://avatars.githubusercontent.com/")) return new Response(AVATAR, { headers: { "content-type": "image/png" } })
+    return new Response("", { status: 404 })
   })
+  return { login: `acct${run++}`, listTokens }
+}
 
-  it("strips a leading @ from the login (intuitive hand-written URLs)", async () => {
-    // /sponsors/@jal-co.svg should resolve the same account as /sponsors/jal-co.
-    const req = new Request("https://x.dev/sponsors/@jal-co.json")
-    const res = await handleBadgeGET(req, ["sponsors", "@jal-co.json"])
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { login: string; publicCount: number }
-    expect(body.login).toBe("jal-co")
-    expect(body.publicCount).toBe(3)
-  })
+const linked = (svg: string) => [...svg.matchAll(/<a href="https:\/\/github\.com\/([^"]+)"/g)].map((match) => match[1])
+const logins = gen.int({ min: 1, max: 8 }).map((n) => Array.from({ length: n }, (_, i) => `sponsor${i}`))
+/** A choice from the sponsors, by position. */
+const some = gen.array(gen.int({ min: 0, max: 7 }), { maxLength: 3 }).map((at) => [...new Set(at)])
+const pick = (all: string[], at: number[]) => at.filter((i) => i < all.length).map((i) => all[i])
 
-  it("renders an SVG grid with inlined avatar images", async () => {
-    const req = new Request("https://x.dev/sponsors/jal-co.svg")
-    const res = await handleBadgeGET(req, ["sponsors", "jal-co.svg"])
-    expect(res.status).toBe(200)
-    expect(res.headers.get("Content-Type")).toBe("image/svg+xml")
-    const svg = await res.text()
-    expect(svg.startsWith("<svg")).toBe(true)
-    // Avatars inlined as base64 data URIs, not hot-linked.
-    expect(svg).toContain("data:image/png;base64,")
-    expect(svg).not.toContain("https://avatars.githubusercontent.com/")
-    // Default title shown.
-    expect(svg).toContain("Sponsors")
-    // One <a> wrapper per rendered avatar.
-    expect((svg.match(/<a href=/g) || []).length).toBe(3)
-  })
+propTest("every public sponsor is listed, and private ones only counted", property(logins, gen.int({ min: 0, max: 5 }), gen.bool(), async (all, hidden, at) => {
+  const { login, listTokens } = stubGitHub({ logins: all, total: all.length + hidden })
+  const res = await get(`/sponsors/${at ? "@" : ""}${login}.json`)
+  expect(res.status).toBe(200)
+  const body = await res.json()
+  expect(body).toMatchObject({ type: "sponsors", login, totalCount: all.length + hidden, publicCount: all.length })
+  expect(body.sponsors.map((s: { login: string }) => s.login)).toEqual(all)
+  expect(listTokens).toEqual(["Bearer ghp_test"])
 
-  it("pins logins into a Special Sponsors tier via ?special=", async () => {
-    const req = new Request("https://x.dev/sponsors/jal-co.svg?special=sponsor1")
-    const res = await handleBadgeGET(req, ["sponsors", "jal-co.svg"])
-    const svg = await res.text()
-    expect(svg).toContain("Special Sponsors")
-  })
+  const svg = await getSvg(`/sponsors/${login}.svg`)
+  expect(linked(svg)).toEqual(all)
+  expect(svg).toContain("data:image/png;base64,")
+  expect(svg).not.toContain("https://avatars.githubusercontent.com/")
+}).withOptions({ maxRuns: 30 }))
 
-  it("renders an empty-state message when there are no public sponsors", async () => {
-    const req = new Request("https://x.dev/sponsors/empty.svg")
-    const res = await handleBadgeGET(req, ["sponsors", "empty.svg"])
-    expect(res.status).toBe(200)
-    const svg = await res.text()
-    expect(svg).toContain("No public sponsors")
-    expect(svg).not.toContain("<a href=")
-  })
+propTest("each sponsor is drawn once, in the tier it was given", property(logins, some, some, gen.option(gen.constantFrom("featured", "sponsors", "featured,sponsors"), { nil: null }), async (all, featuredAt, specialAt, tiers) => {
+  const featured = pick(all, featuredAt)
+  const special = pick(all, specialAt)
+  const { login } = stubGitHub({ logins: all, featured })
+  const query = new URLSearchParams()
+  if (special.length) query.set("special", special.join(","))
+  if (tiers) query.set("tiers", tiers)
 
-  it("renders a card-shaped fallback (not a red badge pill) for an unknown account", async () => {
-    const req = new Request("https://x.dev/sponsors/does-not-exist.svg")
-    const res = await handleBadgeGET(req, ["sponsors", "does-not-exist.svg"])
-    expect(res.headers.get("Content-Type")).toBe("image/svg+xml")
-    const svg = await res.text()
-    // A large image element must degrade to the full sponsors card, never the
-    // tiny destructive-red badge pill scaled up huge.
-    expect(svg.startsWith("<svg")).toBe(true)
-    expect(svg.toLowerCase()).not.toContain("#dc2626")
-    expect(svg).toContain("No public sponsors to show")
-    expect(svg).not.toContain("data:image/png")
-  })
+  // Sponsors pinned in the URL replace the ones featured on GitHub.
+  const top = special.length ? special : featured
+  const rest = all.filter((l) => !top.includes(l))
+  const showsTop = !tiers || tiers.includes("featured")
+  const showsRest = !tiers || tiers.includes("sponsors")
+  expect((await (await get(`/sponsors/${login}.json?${query}`)).json()).featured).toEqual(top)
 
-  it("falls back to scraping the public wall when no token is configured", async () => {
-    // No scoped token → GraphQL is skipped → list comes from the public page.
-    delete process.env.SPONSORS_GITHUB_TOKEN
-    delete process.env.GITHUB_TOKEN
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => {
-        if (url.startsWith("https://github.com/sponsors/")) {
-          return new Response(
-            `<h4>Current sponsors 2</h4>` +
-              `<img src="https://avatars.githubusercontent.com/u/1?s=60&v=4" alt="@alice">` +
-              `<img src="https://avatars.githubusercontent.com/u/2?s=60&v=4" alt="@bob">` +
-              `<h4>Past sponsors</h4><img alt="@past1">`,
-            { status: 200, headers: { "content-type": "text/html" } },
-          )
-        }
-        if (url.startsWith("https://avatars.githubusercontent.com/")) {
-          return new Response(PNG_1x1, { status: 200, headers: { "content-type": "image/png" } })
-        }
-        if (url === "https://api.github.com/graphql") throw new Error("GraphQL should not be called without a token")
-        return new Response("not found", { status: 404 })
-      }),
-    )
-    const json = (await (
-      await handleBadgeGET(new Request("https://x.dev/sponsors/htmlonly.json"), ["sponsors", "htmlonly.json"])
-    ).json()) as { publicCount: number; sponsors: { login: string }[] }
-    // Only the Current-sponsors wall (alice, bob) — not the past sponsor.
-    expect(json.sponsors.map((s) => s.login)).toEqual(["alice", "bob"])
-    expect(json.publicCount).toBe(2)
-  })
+  const svg = await getSvg(`/sponsors/${login}.svg?${query}`)
+  expect(linked(svg)).toEqual([...(showsTop ? top : []), ...(showsRest ? rest : [])])
+  expect(svg.includes("Special Sponsors")).toBe(showsTop && special.length > 0)
+  expect(svg.includes("Featured Sponsors")).toBe(showsTop && !special.length && featured.length > 0)
 
-  it("aligns the card title via ?titleAlign", async () => {
-    stubFeaturedFetch()
-    const left = await (
-      await handleBadgeGET(new Request("https://x.dev/sponsors/align1.svg"), ["sponsors", "align1.svg"])
-    ).text()
-    expect(left).toMatch(/<text[^>]*text-anchor="start"[^>]*font-size="26"/)
-    const center = await (
-      await handleBadgeGET(new Request("https://x.dev/sponsors/align2.svg?titleAlign=center"), ["sponsors", "align2.svg"])
-    ).text()
-    expect(center).toMatch(/<text[^>]*text-anchor="middle"[^>]*font-size="26"/)
-  })
+  const line = await getSvg(`/sponsors/${login}.svg?${query}&separator=line`)
+  expect(linked(line)).toEqual(linked(svg))
+  expect(line).not.toMatch(/(Special|Featured) Sponsors/)
+}).withOptions({ maxRuns: 40 }))
 
-  it("hides text tier headings with ?separator=line (avatars still render)", async () => {
-    stubFeaturedFetch()
-    const svg = await (
-      await handleBadgeGET(new Request("https://x.dev/sponsors/lineacct.svg?separator=line"), ["sponsors", "lineacct.svg"])
-    ).text()
-    expect(svg).not.toContain("Featured Sponsors")
-    expect((svg.match(/<a href=/g) || []).length).toBe(4)
-  })
+propTest("the title is on the side asked for", property(gen.constantFrom(["left", "start"], ["center", "middle"], ["right", "end"]), async ([side, anchor]) => {
+  const { login } = stubGitHub({ logins: ["a"] })
+  expect(await getSvg(`/sponsors/${login}.svg?titleAlign=${side}`)).toMatch(new RegExp(`<text[^>]*text-anchor="${anchor}"[^>]*font-size="26"`))
+}).withOptions({ maxRuns: 9 }))
 
-  it("renders only the requested tiers with ?tiers=", async () => {
-    stubFeaturedFetch()
-    const svg = await (
-      await handleBadgeGET(new Request("https://x.dev/sponsors/tiersacct.svg?tiers=featured"), ["sponsors", "tiersacct.svg"])
-    ).text()
-    expect(svg).toContain("Featured Sponsors")
-    // Only the featured tier (sponsor2 + sponsor4) renders — not the main grid.
-    expect((svg.match(/<a href=/g) || []).length).toBe(2)
-  })
+propTest("nobody to show is a calm card, not a red badge", property(gen.constantFrom<string[] | null>(null, []), async (none) => {
+  const { login } = stubGitHub({ logins: none })
+  const svg = await getSvg(`/sponsors/${login}.svg`)
+  expect(svg).toContain("No public sponsors")
+  expect(svg.toLowerCase()).not.toContain("#dc2626")
+  expect(linked(svg)).toEqual([])
+}).withOptions({ maxRuns: 6 }))
 
-  it("auto-populates a Featured Sponsors tier from the public sponsors page", async () => {
-    // Unique login (avoids any cached list) whose public page features two of
-    // its sponsors. No manual ?special= is passed.
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init?: RequestInit) => {
-        if (url === "https://api.github.com/graphql" && init?.method === "POST") {
-          return new Response(
-            JSON.stringify({
-              data: {
-                repositoryOwner: {
-                  __typename: "User",
-                  sponsors: {
-                    totalCount: 4,
-                    pageInfo: { hasNextPage: false, endCursor: null },
-                    nodes: [sponsorNode(1), sponsorNode(2), sponsorNode(3), sponsorNode(4)],
-                  },
-                },
-              },
-            }),
-            { status: 200 },
-          )
-        }
-        if (url.startsWith("https://github.com/sponsors/")) {
-          return new Response(
-            `<h4>Featured sponsors</h4><a href="/sponsor2"><img alt="@sponsor2"></a><a href="/sponsor4"><img alt="@sponsor4"></a><h4>Current sponsors 4</h4><img alt="@sponsor1">`,
-            { status: 200, headers: { "content-type": "text/html" } },
-          )
-        }
-        if (url.startsWith("https://avatars.githubusercontent.com/")) {
-          return new Response(PNG_1x1, { status: 200, headers: { "content-type": "image/png" } })
-        }
-        return new Response("not found", { status: 404 })
-      }),
-    )
+propTest("without a token the list comes from the public page", property(logins, async (all) => {
+  vi.stubEnv("SPONSORS_GITHUB_TOKEN", "")
+  const { login, listTokens } = stubGitHub({ logins: all })
+  const body = await (await get(`/sponsors/${login}.json`)).json()
+  expect(body.sponsors.map((s: { login: string }) => s.login)).toEqual(all)
+  expect(listTokens).toEqual([])
+}).withOptions({ maxRuns: 15 }))
 
-    const json = (await (
-      await handleBadgeGET(new Request("https://x.dev/sponsors/featuredacct.json"), ["sponsors", "featuredacct.json"])
-    ).json()) as { featured: string[] }
-    expect(json.featured).toEqual(["sponsor2", "sponsor4"])
+const name = gen.stringOf(gen.constantFrom(..."abAB0-"), { minLength: 1, maxLength: 6 }).map((s) => `x${s}`)
+const names = gen.array(gen.frequency([[5, name], [1, gen.constantFrom("maintainer", "Maintainer")]]), { maxLength: 8 })
+/** GitHub logins ignore case: the first spelling of each, without the account itself. */
+const distinct = (all: string[]) =>
+  all.filter((l, i) => l.toLowerCase() !== "maintainer" && all.findIndex((other) => other.toLowerCase() === l.toLowerCase()) === i)
 
-    const svg = await (
-      await handleBadgeGET(new Request("https://x.dev/sponsors/featuredacct.svg"), ["sponsors", "featuredacct.svg"])
-    ).text()
-    expect(svg).toContain("Featured Sponsors")
-  })
-})
-
-describe("parseSponsorsWall", () => {
-  it("parses the current-sponsors wall (login + sized avatar), self-excluded", () => {
-    const html =
-      `<img alt="@maintainer">` + // header avatar, before the section — ignored
-      `<h4>Current sponsors 3</h4>` +
-      `<img src="https://avatars.githubusercontent.com/u/1?s=60&v=4" alt="@alice">` +
-      `<img src="https://avatars.githubusercontent.com/u/2?v=4" alt="@maintainer">` + // self — skipped
-      `<img src="https://avatars.githubusercontent.com/u/3?s=60&v=4" alt="@bob">` +
-      `<h4>Past sponsors</h4><img alt="@gone">`
-    const list = parseSponsorsWall(html, "maintainer")
-    expect(list.sponsors.map((s) => s.login)).toEqual(["alice", "bob"])
-    expect(list.totalCount).toBe(2)
-    // Avatar size bumped to 160 (added when missing, replaced when present).
-    expect(list.sponsors[0].avatarUrl).toContain("s=160")
-    expect(list.sponsors[1].avatarUrl).toContain("s=160")
-  })
-
-  it("returns an empty list when there is no current-sponsors section", () => {
-    expect(parseSponsorsWall(`<h4>Past sponsors</h4><img alt="@x">`, "acme").sponsors).toEqual([])
-  })
-})
-
-describe("parseFeaturedSponsors", () => {
-  it("extracts featured logins, bounded to the section and self-excluded", () => {
-    const html =
-      `<h3>@acme's goal</h3><img alt="@acme">` +
-      `<h4>Featured sponsors</h4>` +
-      `<a href="/bigco"><img alt="@bigco"></a>` +
-      `<a href="/acme"><img alt="@acme"></a>` + // maintainer's own avatar — skipped
-      `<a href="/patron"><img alt="@Patron"></a>` + // case-normalized
-      `<h4>Current sponsors 5</h4><img alt="@bigco"><img alt="@someoneelse">` +
-      `<h4>Featured work</h4><img alt="@notasponsor">`
-    expect(parseFeaturedSponsors(html, "acme")).toEqual(["bigco", "patron"])
-  })
-
-  it("returns [] when there is no featured-sponsors section", () => {
-    expect(parseFeaturedSponsors(`<h4>Current sponsors</h4><img alt="@x">`, "acme")).toEqual([])
-  })
-})
+propTest("each section of the page is read on its own", property(names, names, names, (featured, current, past) => {
+  const html = page({ featured, current, past })
+  const wall = parseSponsorsWall(html, "maintainer")
+  expect(wall.sponsors.map((s) => s.login)).toEqual(distinct(current))
+  expect(wall.totalCount).toBe(distinct(current).length)
+  for (const { avatarUrl } of wall.sponsors) expect(new URL(avatarUrl).searchParams.get("s")).toBe("160")
+  expect(parseFeaturedSponsors(html, "maintainer")).toEqual(distinct(featured).map((l) => l.toLowerCase()))
+}))

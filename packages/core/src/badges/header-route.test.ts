@@ -1,109 +1,49 @@
 /**
  * shieldcn
- * src/badges/header-route.test
+ * badges/header-route.test
  *
- * End-to-end: handleBadgeGET routes /header/... through the header renderer.
- * Icon resolution uses the local `simple-icons` package (no network).
+ * /header/{preset}.svg, from the query string to the banner.
  */
 
-import { describe, it, expect } from "vitest"
-import { handleBadgeGET } from "../route-handler"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { expect } from "vitest"
+import { escapeXml, get, getSvg, hex, mode, typedWord } from "../test-route"
+import { HEADER_PRESET_NAMES } from "./header-backgrounds"
 
-describe("handleBadgeGET /header", () => {
-  it("renders a preset banner SVG with title + subtitle", async () => {
-    const req = new Request(
-      "https://x.dev/header/dots.svg?title=Acme%20Toolkit&subtitle=Build%20faster",
-    )
-    const res = await handleBadgeGET(req, ["header", "dots.svg"])
-    expect(res.status).toBe(200)
-    expect(res.headers.get("Content-Type")).toBe("image/svg+xml")
-    const svg = await res.text()
-    expect(svg.startsWith("<svg")).toBe(true)
-    expect(svg).toContain("Acme Toolkit")
-    expect(svg).toContain("Build faster")
-    expect(svg).not.toContain("NaN")
-  })
+const path = gen.constantFrom("/header", ...HEADER_PRESET_NAMES.map((name) => `/header/${name}`))
+const SIZES = { banner: [750, 260], wide: [1280, 400], social: [1280, 640], square: [640, 640] }
 
-  it("renders the default preset for a bare /header.svg", async () => {
-    const req = new Request("https://x.dev/header.svg?title=Hello")
-    const res = await handleBadgeGET(req, ["header.svg"])
-    expect(res.status).toBe(200)
-    const svg = await res.text()
-    expect(svg).toContain("Hello")
-  })
+propTest("a header shows its text, and describes itself as JSON", property(path, typedWord, typedWord, mode, gen.constantFrom("left", "center"), async (base, title, subtitle, m, align) => {
+  const query = new URLSearchParams({ title, subtitle, mode: m, align })
+  const svg = await getSvg(`${base}.svg?${query}`)
+  expect(svg).toContain(escapeXml(title))
+  expect(svg).toContain(escapeXml(subtitle))
+  expect(svg).toContain(`text-anchor="${align === "left" ? "start" : "middle"}"`)
+  expect(svg).toContain(m === "light" ? "#18181b" : "#fafafa")
 
-  it("applies the social size preset (1280x640)", async () => {
-    const req = new Request("https://x.dev/header.svg?title=X&size=social")
-    const res = await handleBadgeGET(req, ["header.svg"])
-    const svg = await res.text()
-    expect(svg).toContain('width="1280"')
-    expect(svg).toContain('height="640"')
-  })
+  const json = await (await get(`${base}.json?${query}`)).json()
+  expect(json).toMatchObject({ type: "header", title, subtitle, width: 750 })
+  if (base !== "/header") expect(json.preset).toBe(base.split("/")[2])
+}))
 
-  it("honors width/height overrides", async () => {
-    const req = new Request("https://x.dev/header.svg?title=X&width=800&height=300")
-    const res = await handleBadgeGET(req, ["header.svg"])
-    const svg = await res.text()
-    expect(svg).toContain('width="800"')
-    expect(svg).toContain('height="300"')
-  })
+const dimension = gen.option(gen.int({ min: -50, max: 5000 }), { nil: undefined })
 
-  it("renders an icon logo from a SimpleIcons slug", async () => {
-    const req = new Request("https://x.dev/header.svg?title=React&logo=react")
-    const res = await handleBadgeGET(req, ["header.svg"])
-    const svg = await res.text()
-    // A path-based icon group is present.
-    expect(svg).toContain("<g transform=")
-    expect(svg).not.toContain("NaN")
-  })
+propTest("a header is the size asked for, within limits", property(gen.constantFrom("banner", "wide", "social", "square"), dimension, dimension, async (size, width, height) => {
+  const query = new URLSearchParams({ size })
+  if (width !== undefined) query.set("width", String(width))
+  if (height !== undefined) query.set("height", String(height))
+  const svg = await getSvg(`/header.svg?${query}`)
+  const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
+  expect(svg).toContain(`width="${clamp(width ?? SIZES[size][0], 240, 2400)}"`)
+  expect(svg).toContain(`height="${clamp(height ?? SIZES[size][1], 100, 1600)}"`)
+}))
 
-  it("left-aligns content with align=left", async () => {
-    const req = new Request("https://x.dev/header.svg?title=Left&align=left")
-    const res = await handleBadgeGET(req, ["header.svg"])
-    const svg = await res.text()
-    expect(svg).toContain('text-anchor="start"')
-  })
-
-  it("uses dark text in light mode", async () => {
-    const req = new Request("https://x.dev/header.svg?title=Light&mode=light")
-    const res = await handleBadgeGET(req, ["header.svg"])
-    const svg = await res.text()
-    expect(svg).toContain("#18181b")
-  })
-
-  it("renders with no surface fill when bg=transparent", async () => {
-    const req = new Request("https://x.dev/header.svg?title=Ghost&bg=transparent")
-    const res = await handleBadgeGET(req, ["header.svg"])
-    const svg = await res.text()
-    expect(svg).toContain("Ghost")
-    // No full-canvas surface rect (only the clip rect at x=0 inside defs).
-    expect(svg).not.toMatch(/<rect x="0" y="0" width="750" height="260" fill="#/)
-  })
-
-  it("tints the glow from the theme param", async () => {
-    const req = new Request("https://x.dev/header/glow.svg?title=Blue&theme=blue")
-    const res = await handleBadgeGET(req, ["header", "glow.svg"])
-    const svg = await res.text()
-    expect(svg).toContain("radialGradient")
-  })
-
-  it("returns header config JSON for .json", async () => {
-    const req = new Request("https://x.dev/header/glow.json?title=Hello&subtitle=World")
-    const res = await handleBadgeGET(req, ["header", "glow.json"])
-    expect(res.status).toBe(200)
-    const data = await res.json()
-    expect(data.type).toBe("header")
-    expect(data.preset).toBe("glow")
-    expect(data.title).toBe("Hello")
-    expect(data.subtitle).toBe("World")
-    expect(data.width).toBe(750) // default "banner" preset
-  })
-
-  it("applies a custom gradient override", async () => {
-    const req = new Request("https://x.dev/header.svg?title=Grad&gradient=ff0000,0000ff,90")
-    const res = await handleBadgeGET(req, ["header.svg"])
-    const svg = await res.text()
-    expect(svg).toContain("#ff0000")
-    expect(svg).toContain("#0000ff")
-  })
-})
+propTest("colors and logos given in the URL are used", property(hex, hex, gen.constantFrom("react", "github", "lu:Check"), async (a, b, logo) => {
+  const gradient = await getSvg(`/header.svg?title=G&gradient=${a},${b},90`)
+  expect(gradient).toContain(`#${a}`)
+  expect(gradient).toContain(`#${b}`)
+  expect(await getSvg(`/header.svg?title=L&logo=${logo}&logoColor=${a}`)).toMatch(new RegExp(`<g transform=.*#${a}`, "s"))
+  expect(await getSvg(`/header.svg?title=T&bg=transparent`)).not.toMatch(/<rect x="0" y="0" width="750" height="260" fill="#/)
+  expect(await getSvg(`/header/glow.svg?title=B&theme=blue`)).toContain("radialGradient")
+}).withOptions({ maxRuns: 30 }))

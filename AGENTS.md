@@ -131,6 +131,23 @@ InterfaceKit (`interface-kit`) and DialKit (`dialkit`) are local-only tuning too
 - Neither `interface-kit` nor `dialkit` may appear in `package.json` — not as a `dependency` and not as a `devDependency`. Add them locally only while tuning (`pnpm add -D interface-kit dialkit`) and remove them again before committing. They must never ship in a production bundle or lockfile.
 - Before committing, verify no `InterfaceKit`, `DialRoot`, `DialKit`, `interface-kit`, or `dialkit` imports or usages remain in staged changes (including `package.json` and `pnpm-lock.yaml`).
 
+### Tests
+
+Every test is a property or model test written with [tear](https://github.com/anomalyco/tear).
+
+- `*.test.ts` holds properties and runs under vitest: `pnpm test`. A failure prints a `PBT_REPLAY=…` command that repeats it.
+- `packages/core/src/**/*.tear.ts` holds model tests for stateful code (cache, backoff, rate limits, token pool, memo badges). They need Bun and a Postgres that they may create schemas in: `DATABASE_URL=… pnpm --filter @shieldcn/core test:models`.
+- A known bug is pinned with `.xfailExample(...)` or `knownBug(...)`. The fix has to remove its pin.
+
+When writing one:
+
+- MUST use `propTest` from `@anomaly/tear/pbt/vitest`, not vitest's `it` or `test`. Add a `*.tear.ts` model when the bug would depend on the order or timing of calls.
+- State what holds for every input, and generate the inputs. Add a specific case that matters, such as a fixed bug, with `.example([...])`.
+- Test the real code. Replace only what is outside it: upstream APIs at `fetch`, the database, Next.js request modules.
+- Provider results are cached by name and requests have a budget, so give each run its own name (see `providers/openssf.test.ts`).
+- Reuse the helpers: `packages/core/src/test-route.ts` (GET a badge path, check the SVG or PNG), `test-upstash.ts`, `test-postgres.ts`, and `packages/web/lib/studio-test-gens.ts`.
+- Break the code on purpose once to see the new test fail, then undo it.
+
 ### When adding or updating a badge category:
 
 1. **Update the provider** in `packages/core/src/providers/` with the new fetch functions
@@ -143,6 +160,7 @@ InterfaceKit (`interface-kit`) and DialKit (`dialkit`) are local-only tuning too
 8. **Update the gallery** in `packages/web/app/gallery/page.tsx` if new branded icons are relevant
 9. **Update the README** badge type table
 10. **Update the landing page** URL reference table in `packages/web/app/page.tsx`
+11. **Add tear tests** for the provider in `packages/core/src/providers/`: a good answer, a missing one and a failed request
 
 ### Badge docs page format (`packages/web/content/docs/badges/`):
 

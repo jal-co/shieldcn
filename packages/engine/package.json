@@ -18,6 +18,7 @@
     "react-dom": "19.2.7"
   },
   "devDependencies": {
+    "@anomaly/tear": "^0.4.0",
     "@sentry/profiling-node": "^10.63.0",
     "@types/node": "^26",
     "@types/react": "^19",

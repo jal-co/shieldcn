@@ -1,223 +1,151 @@
 /**
  * @shieldcn/engine
- * GET /api/auth/github/callback — test
+ * GET /api/auth/github/callback test
  *
- * The token pool only ever holds zero-scope (read-only, public-data)
- * tokens; every guard in this route exists to keep it that way. Highest
- * blast radius: the CSRF state check (a mismatched/missing state lets an
- * attacker's OAuth code get bound to the victim's session) and the
- * `scoped_token` rejection (the authorize URL is user-visible and
- * tamperable, so what GitHub actually granted has to be re-checked here,
- * not trusted from the request). `next/headers` and `next/navigation` are
- * mocked since their real implementations need an active Next.js request
- * context that doesn't exist when the route is imported directly.
+ * The token pool may only hold zero-scope tokens that came from a login this
+ * browser started. Each case draws a cookie, a query and GitHub's answers, and
+ * the route must report the first thing that is wrong. `next/headers` and
+ * `next/navigation` need a live Next.js request, so they are stood in for.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { afterAll, expect, vi } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
 
-const cookieStore = new Map<string, string>()
-const deletedCookies: string[] = []
-const redirectMock = vi.fn((path: string) => {
-  throw new RedirectSignal(path)
+const env = vi.hoisted(() => {
+  const pool: [string, string][] = []
+  return { cookies: new Map<string, string>(), pool, poolFails: false }
 })
 
-class RedirectSignal extends Error {
-  path: string
-  constructor(path: string) {
+class Redirect extends Error {
+  constructor(readonly path: string) {
     super("NEXT_REDIRECT")
-    this.path = path
   }
 }
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({
-    get: (name: string) => (cookieStore.has(name) ? { value: cookieStore.get(name)! } : undefined),
-    delete: (name: string) => {
-      deletedCookies.push(name)
-      cookieStore.delete(name)
-    },
+    get: (name: string) => (env.cookies.has(name) ? { value: env.cookies.get(name)! } : undefined),
+    delete: (name: string) => env.cookies.delete(name),
   }),
 }))
-
 vi.mock("next/navigation", () => ({
-  redirect: redirectMock,
+  redirect: (path: string) => {
+    throw new Redirect(path)
+  },
 }))
-
-const addTokenMock = vi.fn()
 vi.mock("@shieldcn/core/token-pool", () => ({
-  addToken: addTokenMock,
+  addToken: async (user: string, token: string) => {
+    if (env.poolFails) throw new Error("db unreachable")
+    env.pool.push([user, token])
+  },
 }))
 
-const ORIGINAL_ENV = { ...process.env }
+const { GET } = await import("./route")
 
-function req(query: Record<string, string>): Request {
-  const url = new URL("https://engine.shieldcn.dev/api/auth/github/callback")
-  for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v)
-  return new Request(url)
+afterAll(() => {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
+
+/** Mostly `usual`, so a run often gets past the earlier checks to the later ones. */
+const mostly = <const T>(usual: T, ...others: T[]) =>
+  gen.frequency([[6, gen.constant(usual)], [1, gen.constantFrom(...others)]])
+
+const attempt = gen.record({
+  code: mostly<string | null>("c1", null, ""),
+  cookie: mostly<string | null>("s1", null, "s2"),
+  state: mostly<string | null>("s1", null, "", "s2"),
+  configured: mostly(true, false),
+  exchangeStatus: mostly(200, 401, 500),
+  grant: mostly<Record<string, string>>(
+    { access_token: "gho_xyz", scope: "" },
+    { access_token: "gho_xyz" },
+    { access_token: "gho_xyz", scope: "repo" },
+    { access_token: "gho_xyz", scope: "read:user" },
+    { error: "bad_verification_code" },
+    {},
+  ),
+  userStatus: mostly(200, 401, 500),
+  user: mostly<Record<string, string>>({ login: "octocat" }, {}),
+  poolFails: mostly(false, true),
+})
+type Attempt = typeof attempt extends { draw: (source: never) => infer T } ? T : never
+
+/** The first problem in the order a caller meets them, or null for a login that should succeed. */
+function firstProblem(a: Attempt): [number, string] | null {
+  if (!a.code) return [400, "no_code"]
+  if (!a.state || a.state !== a.cookie) return [400, "invalid_state"]
+  if (!a.configured) return [503, "not_configured"]
+  if (a.exchangeStatus !== 200) return [502, "token_exchange_failed"]
+  if (a.grant.error) return [400, a.grant.error]
+  if (!a.grant.access_token) return [400, "no_token"]
+  if (a.grant.scope) return [400, "scoped_token"]
+  if (a.userStatus !== 200) return [502, "user_fetch_failed"]
+  if (!a.user.login) return [400, "no_user"]
+  if (a.poolFails) return [500, "db_store_failed"]
+  return null
 }
 
-describe("GET /api/auth/github/callback", () => {
-  beforeEach(() => {
-    cookieStore.clear()
-    deletedCookies.length = 0
-    redirectMock.mockClear()
-    addTokenMock.mockReset()
-    vi.unstubAllGlobals()
-    process.env.GITHUB_OAUTH_CLIENT_ID = "test-client-id"
-    process.env.GITHUB_OAUTH_CLIENT_SECRET = "test-client-secret"
+propTest(
+  "the callback pools a token only for a valid zero-scope login, and names the first problem otherwise",
+  property(attempt, async (a, cx) => {
+    env.cookies.clear()
+    env.pool.length = 0
+    env.poolFails = a.poolFails
+    if (a.cookie !== null) env.cookies.set("oauth_state", a.cookie)
+    vi.stubEnv("GITHUB_OAUTH_CLIENT_ID", a.configured ? "client-id" : "")
+    vi.stubEnv("GITHUB_OAUTH_CLIENT_SECRET", "client-secret")
+
+    const requests: string[] = []
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      requests.push(url)
+      if (url === "https://github.com/login/oauth/access_token") {
+        expect(JSON.parse(String(init.body))).toEqual({
+          client_id: "client-id",
+          client_secret: "client-secret",
+          code: a.code,
+        })
+        return Response.json(a.grant, { status: a.exchangeStatus })
+      }
+      expect(url).toBe("https://api.github.com/user")
+      expect(new Headers(init.headers).get("authorization")).toBe("Bearer gho_xyz")
+      return Response.json(a.user, { status: a.userStatus })
+    })
+
+    const url = new URL("https://engine.shieldcn.dev/api/auth/github/callback")
+    if (a.code !== null) url.searchParams.set("code", a.code)
+    if (a.state !== null) url.searchParams.set("state", a.state)
+
+    const outcome = await GET(new Request(url)).catch((error: Error) => error)
+    const problem = firstProblem(a)
+    cx.collect(problem?.[1] ?? "pooled")
+
+    if (problem) {
+      const [status, error] = problem
+      if (!(outcome instanceof Response)) throw outcome
+      expect([outcome.status, await outcome.json()]).toEqual([status, { error }])
+      expect(env.pool).toEqual([])
+    } else {
+      expect(outcome).toEqual(new Redirect("/"))
+      expect(outcome).toHaveProperty("path", "/")
+      expect(env.pool).toEqual([["octocat", "gho_xyz"]])
+    }
+
+    // The state is single-use: once the callback has a code it is spent, valid or not.
+    if (a.code) expect(env.cookies.has("oauth_state")).toBe(false)
+    if (problem?.[1] === "no_code" || problem?.[1] === "invalid_state") expect(requests).toEqual([])
   })
-
-  afterEach(() => {
-    process.env = { ...ORIGINAL_ENV }
-    vi.unstubAllGlobals()
-  })
-
-  it("rejects when no code is present", async () => {
-    const { GET } = await import("./route")
-    const res = await GET(req({ state: "s1" }))
-    expect(res.status).toBe(400)
-    expect(await res.json()).toEqual({ error: "no_code" })
-  })
-
-  it("rejects when state is missing entirely (no saved cookie, no query state)", async () => {
-    const { GET } = await import("./route")
-    const res = await GET(req({ code: "c1" }))
-    expect(res.status).toBe(400)
-    expect(await res.json()).toEqual({ error: "invalid_state" })
-  })
-
-  it("rejects when the query state doesn't match the saved cookie (CSRF guard)", async () => {
-    cookieStore.set("oauth_state", "expected-state")
-    const { GET } = await import("./route")
-    const res = await GET(req({ code: "c1", state: "attacker-supplied-state" }))
-    expect(res.status).toBe(400)
-    expect(await res.json()).toEqual({ error: "invalid_state" })
-  })
-
-  it("always deletes the oauth_state cookie once read, even on failure (single-use CSRF token)", async () => {
-    cookieStore.set("oauth_state", "s1")
-    const { GET } = await import("./route")
-    await GET(req({ code: "c1", state: "wrong" }))
-    expect(deletedCookies).toContain("oauth_state")
-  })
-
-  it("rejects when a saved state exists but the query has none", async () => {
-    cookieStore.set("oauth_state", "s1")
-    const { GET } = await import("./route")
-    const res = await GET(req({ code: "c1" }))
-    expect(res.status).toBe(400)
-    expect(await res.json()).toEqual({ error: "invalid_state" })
-  })
-
-  it("returns 503 when OAuth isn't configured", async () => {
-    delete process.env.GITHUB_OAUTH_CLIENT_ID
-    cookieStore.set("oauth_state", "s1")
-    const { GET } = await import("./route")
-    const res = await GET(req({ code: "c1", state: "s1" }))
-    expect(res.status).toBe(503)
-    expect(await res.json()).toEqual({ error: "not_configured" })
-  })
-
-  it("returns 502 when the token exchange request itself fails (non-ok)", async () => {
-    cookieStore.set("oauth_state", "s1")
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 500 })))
-    const { GET } = await import("./route")
-    const res = await GET(req({ code: "c1", state: "s1" }))
-    expect(res.status).toBe(502)
-    expect(await res.json()).toEqual({ error: "token_exchange_failed" })
-  })
-
-  it("surfaces GitHub's own error verdict when the exchange succeeds but grants no token", async () => {
-    cookieStore.set("oauth_state", "s1")
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "bad_verification_code" }), { status: 200 })),
-    )
-    const { GET } = await import("./route")
-    const res = await GET(req({ code: "c1", state: "s1" }))
-    expect(res.status).toBe(400)
-    expect(await res.json()).toEqual({ error: "bad_verification_code" })
-  })
-
-  it("rejects a scoped token — the pool must only ever hold zero-scope tokens", async () => {
-    cookieStore.set("oauth_state", "s1")
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ access_token: "gho_xyz", scope: "repo" }), { status: 200 }),
-      ),
-    )
-    const { GET } = await import("./route")
-    const res = await GET(req({ code: "c1", state: "s1" }))
-    expect(res.status).toBe(400)
-    expect(await res.json()).toEqual({ error: "scoped_token" })
-    expect(addTokenMock).not.toHaveBeenCalled()
-  })
-
-  it("accepts an explicitly empty scope string as zero-scope", async () => {
-    cookieStore.set("oauth_state", "s1")
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: "gho_xyz", scope: "" }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ login: "octocat" }), { status: 200 }))
-    vi.stubGlobal("fetch", fetchMock)
-    addTokenMock.mockResolvedValue(undefined)
-
-    const { GET } = await import("./route")
-    await expect(GET(req({ code: "c1", state: "s1" }))).rejects.toThrow(RedirectSignal)
-    expect(addTokenMock).toHaveBeenCalledWith("octocat", "gho_xyz")
-  })
-
-  it("returns 502 when fetching the GitHub user fails", async () => {
-    cookieStore.set("oauth_state", "s1")
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: "gho_xyz" }), { status: 200 }))
-      .mockResolvedValueOnce(new Response("", { status: 401 }))
-    vi.stubGlobal("fetch", fetchMock)
-
-    const { GET } = await import("./route")
-    const res = await GET(req({ code: "c1", state: "s1" }))
-    expect(res.status).toBe(502)
-    expect(await res.json()).toEqual({ error: "user_fetch_failed" })
-  })
-
-  it("returns 400 when the user response has no login", async () => {
-    cookieStore.set("oauth_state", "s1")
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: "gho_xyz" }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({}), { status: 200 }))
-    vi.stubGlobal("fetch", fetchMock)
-
-    const { GET } = await import("./route")
-    const res = await GET(req({ code: "c1", state: "s1" }))
-    expect(res.status).toBe(400)
-    expect(await res.json()).toEqual({ error: "no_user" })
-  })
-
-  it("returns 500 when the pool write itself fails, without crashing the route", async () => {
-    cookieStore.set("oauth_state", "s1")
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: "gho_xyz" }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ login: "octocat" }), { status: 200 }))
-    vi.stubGlobal("fetch", fetchMock)
-    addTokenMock.mockRejectedValue(new Error("db unreachable"))
-
-    const { GET } = await import("./route")
-    const res = await GET(req({ code: "c1", state: "s1" }))
-    expect(res.status).toBe(500)
-    expect(await res.json()).toEqual({ error: "db_store_failed" })
-  })
-
-  it("on the full happy path: stores the token and redirects home", async () => {
-    cookieStore.set("oauth_state", "s1")
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: "gho_xyz" }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ login: "octocat" }), { status: 200 }))
-    vi.stubGlobal("fetch", fetchMock)
-    addTokenMock.mockResolvedValue(undefined)
-
-    const { GET } = await import("./route")
-    await expect(GET(req({ code: "c1", state: "s1" }))).rejects.toThrow(RedirectSignal)
-    expect(addTokenMock).toHaveBeenCalledWith("octocat", "gho_xyz")
-    expect(redirectMock).toHaveBeenCalledWith("/")
-  })
-})
+    .withOptions({ maxRuns: 400 })
+    .cover("pooled", 5)
+    .cover("invalid_state", 5)
+    .cover("scoped_token", 0.5)
+    .cover("no_code", 0)
+    .cover("not_configured", 0)
+    .cover("token_exchange_failed", 0)
+    .cover("bad_verification_code", 0)
+    .cover("no_token", 0)
+    .cover("user_fetch_failed", 0)
+    .cover("no_user", 0)
+    .cover("db_store_failed", 0),
+)

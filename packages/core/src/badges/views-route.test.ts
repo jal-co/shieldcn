@@ -1,54 +1,63 @@
 /**
  * shieldcn
- * src/badges/views-route.test
+ * badges/views-route.test
  *
- * End-to-end: handleBadgeGET routes /views/... through the stateful view-counter
- * provider. No DATABASE_URL is set in the test env, so the provider takes its
- * graceful fallback path ("—") — which still lets us assert routing, labels, and
- * the no-store cache headers that keep the counter live.
+ * /views/...: each look counts, each counter on its own, and nothing between
+ * the reader and the counter may keep a copy. Postgres is replaced by a map.
  */
 
-import { describe, it, expect } from "vitest"
-import { handleBadgeGET } from "../route-handler"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { expect, vi } from "vitest"
 
-async function json(path: string, slug: string[]) {
-  const res = await handleBadgeGET(new Request(`https://x.dev${path}`), slug)
-  return { res, body: await res.json() as { label: string; value: string; noStore?: boolean } }
-}
+const db = vi.hoisted(() => ({ counts: new Map<string, number>(), down: false }))
+vi.mock("../db", () => ({
+  initDB: async () => {},
+  getPool: () => ({ query: async () => ({ rows: [] }) }),
+  query: async (_sql: string, [key]: [string]) => {
+    if (db.down) throw new Error("ECONNREFUSED")
+    db.counts.set(key, (db.counts.get(key) ?? 0) + 1)
+    return { rows: [{ count: String(db.counts.get(key)) }] }
+  },
+}))
 
-describe("handleBadgeGET /views", () => {
-  it("routes repo views with the right label", async () => {
-    const { res, body } = await json("/views/repo/remvze/gitviews.json", ["views", "repo", "remvze", "gitviews.json"])
-    expect(res.status).toBe(200)
-    expect(body.label).toBe("views")
-    expect(body.noStore).toBe(true)
-  })
+import { formatCount } from "../format"
+import { get, getSvg } from "../test-route"
 
-  it("routes profile views with the right label", async () => {
-    const { body } = await json("/views/user/justin.json", ["views", "user", "justin.json"])
-    expect(body.label).toBe("profile views")
-  })
-
-  it("routes all-repos views with the right label", async () => {
-    const { body } = await json("/views/user/justin/repos.json", ["views", "user", "justin", "repos.json"])
-    expect(body.label).toBe("repo views")
-  })
-
-  it("serves view badges with no-store cache headers so the count stays live", async () => {
-    const res = await handleBadgeGET(
-      new Request("https://x.dev/views/repo/remvze/gitviews.svg"),
-      ["views", "repo", "remvze", "gitviews.svg"],
-    )
-    expect(res.status).toBe(200)
-    expect(res.headers.get("Content-Type")).toBe("image/svg+xml")
-    expect(res.headers.get("Cache-Control")).toContain("no-store")
-  })
-
-  it("returns not-found for incomplete view paths", async () => {
-    const res = await handleBadgeGET(
-      new Request("https://x.dev/views/repo/remvze.json"),
-      ["views", "repo", "remvze.json"],
-    )
-    expect(res.status).toBe(404)
-  })
+const COUNTERS = new Map(Object.entries({
+  "/views/repo/ana/one": "views",
+  "/views/repo/ana/two": "views",
+  "/views/user/ana": "profile views",
+  "/views/user/ana/repos": "repo views",
+}))
+const look = gen.record({
+  path: gen.constantFrom(...COUNTERS.keys()),
+  base: gen.oneOf(gen.int({ min: -5, max: 5000 }).map(String), gen.constantFrom("x", "", null)),
+  down: gen.frequency([[5, gen.constant(false)], [1, gen.constant(true)]]),
 })
+
+propTest("every look adds one to its own counter", property(gen.array(look, { minLength: 1, maxLength: 12 }), async (looks) => {
+  db.counts.clear()
+  const seen: Record<string, number> = {}
+  for (const { path, base, down } of looks) {
+    db.down = down
+    const res = await get(`${path}.json${base === null ? "" : `?base=${base}`}`)
+    if (!down) seen[path] = (seen[path] ?? 0) + 1
+    const offset = Math.max(0, Number(base) || 0)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ label: COUNTERS.get(path), value: down ? "—" : formatCount(seen[path] + offset), noStore: true })
+  }
+}))
+
+propTest("a counter's image is never cached, even without its database", property(gen.constantFrom(...COUNTERS.keys()), gen.bool(), async (path, down) => {
+  db.down = down
+  await getSvg(`${path}.svg`)
+  expect((await get(`${path}.svg`)).headers.get("Cache-Control")).toContain("no-store")
+}).withOptions({ maxRuns: 16 }))
+
+propTest("a path that names nothing isn't counted", property(gen.constantFrom("/views/repo/ana", "/views/repo", "/views/user", "/views"), async (path) => {
+  db.down = false
+  db.counts.clear()
+  expect((await get(`${path}.json`)).status).toBe(404)
+  expect(db.counts.size).toBe(0)
+}))

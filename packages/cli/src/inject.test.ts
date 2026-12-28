@@ -2,121 +2,119 @@
  * shieldcn CLI
  * src/inject.test
  *
- * `injectBadges` does destructive file rewriting between markers — a bug
- * here either duplicates badge blocks on every run or corrupts a README
- * that isn't shaped exactly as expected. `injectIntoFile`/`findReadme`
- * round-trip through a real scratch temp directory (mkdtemp under the OS
- * tmp dir) rather than mocking `node:fs`, since the whole point is
- * proving real read-modify-write behavior.
+ * `injectBadges` rewrites a user's README, so the rule is that nothing they
+ * wrote is lost and a second run never adds a second block. The file tests use
+ * a real temporary directory.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest"
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { expect } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { INJECT_END, INJECT_START } from "./constants.js"
 import { findReadme, hasMarkers, injectBadges, injectIntoFile } from "./inject.js"
-import { INJECT_START, INJECT_END } from "./constants.js"
 
-describe("hasMarkers", () => {
-  it("is true only when both markers are present", () => {
-    expect(hasMarkers(`${INJECT_START}\nx\n${INJECT_END}`)).toBe(true)
-    expect(hasMarkers(INJECT_START)).toBe(false)
-    expect(hasMarkers(INJECT_END)).toBe(false)
-    expect(hasMarkers("no markers here")).toBe(false)
-  })
-})
+const badges = gen.array(gen.constantFrom("![a](a.svg)", "![b](b.svg)", "$& $1", "badges"), { minLength: 1, maxLength: 3 })
+  .map((lines) => lines.join("\n"))
 
-describe("injectBadges", () => {
-  it("inserts markers + badges after the first heading when none exist", () => {
-    // The blank line already following "# My Project" in the source is
-    // preserved verbatim (not collapsed), on top of the one this function adds.
-    const content = "# My Project\n\nSome description.\n"
-    const result = injectBadges(content, "![badge](x.svg)")
-    expect(result).toBe(
-      `# My Project\n\n${INJECT_START}\n![badge](x.svg)\n${INJECT_END}\n\n\nSome description.\n`,
-    )
-  })
+const proseLine = gen.constantFrom("", "Some text.", "Not a heading # here", "#nospace", "- item", "$1 $&")
+const sectionLine = gen.constantFrom("## Section", "### Deep one")
+/** A README body with no h1, the only heading that counts as a title. */
+const untitled = gen.array(gen.oneOf(proseLine, sectionLine), { maxLength: 4 })
+const lines = gen.array(gen.oneOf(proseLine, sectionLine, gen.constant("# Title")), { maxLength: 6 })
 
-  it("prepends the block when there's no heading at all", () => {
-    const content = "Just some text, no heading.\n"
-    const result = injectBadges(content, "![badge](x.svg)")
-    expect(result).toBe(`${INJECT_START}\n![badge](x.svg)\n${INJECT_END}\n\nJust some text, no heading.\n`)
-  })
+const block = (content: string) => `${INJECT_START}\n${content}\n${INJECT_END}`
 
-  it("replaces content between existing markers, leaving the rest untouched", () => {
-    const content = `# Title\n\n${INJECT_START}\nold badges\n${INJECT_END}\n\nBody text.\n`
-    const result = injectBadges(content, "new badges")
-    expect(result).toBe(`# Title\n\n${INJECT_START}\nnew badges\n${INJECT_END}\n\nBody text.\n`)
-  })
+propTest(
+  "injecting only adds the block: cutting it out gives the README back",
+  property(lines, badges, (body, content) => {
+    const readme = body.join("\n")
+    const [before, after, ...rest] = injectBadges(readme, content).split(block(content))
+    expect(rest).toEqual([])
+    if (before) expect(before.replace(/\n\n$/, "") + after!.replace(/^\n/, "")).toBe(readme)
+    else expect(after).toBe(`\n\n${readme}`)
+  }),
+)
 
-  it("is idempotent — running it twice with the same badges doesn't duplicate the block", () => {
-    const content = "# Title\n\nBody.\n"
-    const once = injectBadges(content, "badges")
-    const twice = injectBadges(once, "badges")
-    expect(twice).toBe(once)
-    expect(twice.match(new RegExp(INJECT_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))).toHaveLength(1)
-  })
+propTest(
+  "the block goes right after the first title",
+  property(untitled, lines, badges, (intro, rest, content) => {
+    const readme = [...intro, "# Title", ...rest].join("\n")
+    const lead = [...intro, "# Title"].join("\n")
+    expect(injectBadges(readme, content).startsWith(`${lead}\n\n${block(content)}\n`)).toBe(true)
+  }),
+)
 
-  it("only matches a heading at the start of a line (not text that merely contains '#')", () => {
-    // No leading heading — "Not a heading # here" doesn't match ^#\s+.+$ at line start.
-    const content = "Not a heading # here\nMore text.\n"
-    const result = injectBadges(content, "badges")
-    expect(result.startsWith(INJECT_START)).toBe(true)
-  })
+propTest(
+  "without a title the block goes first",
+  property(untitled, badges, (body, content) => {
+    const readme = body.join("\n")
+    expect(injectBadges(readme, content)).toBe(`${block(content)}\n\n${readme}`)
+  }),
+)
 
-  it("inserts after the FIRST heading when multiple headings exist", () => {
-    const content = "# First\n\n## Second\n\nBody.\n"
-    const result = injectBadges(content, "badges")
-    const firstHeadingEnd = result.indexOf("# First") + "# First".length
-    const markerPos = result.indexOf(INJECT_START)
-    expect(markerPos).toBeGreaterThan(firstHeadingEnd)
-    expect(result.indexOf("## Second")).toBeGreaterThan(result.indexOf(INJECT_END))
-  })
-})
+propTest(
+  "an existing block is replaced and everything around it is untouched",
+  property(lines, badges, lines, badges, (before, old, after, content) => {
+    const head = before.join("\n")
+    const tail = after.join("\n")
+    expect(injectBadges(head + block(old) + tail, content)).toBe(head + block(content) + tail)
+  }),
+)
 
-describe("findReadme / injectIntoFile (real filesystem)", () => {
-  let dir: string
+propTest(
+  "the last of any number of injections wins, with one block in the file",
+  property(lines, gen.array(badges, { minLength: 1, maxLength: 4 }), (body, runs) => {
+    const readme = body.join("\n")
+    const last = runs.at(-1)!
+    const result = runs.reduce(injectBadges, readme)
+    expect(result).toBe(injectBadges(readme, last))
+    expect(result.split(INJECT_START)).toHaveLength(2)
+    expect(result.split(INJECT_END)).toHaveLength(2)
+  }),
+)
 
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "shieldcn-inject-test-"))
-  })
+propTest(
+  "hasMarkers needs both markers",
+  property(gen.bool(), gen.bool(), untitled, (start, end, body) => {
+    const content = [start ? INJECT_START : "", ...body, end ? INJECT_END : ""].join("\n")
+    expect(hasMarkers(content)).toBe(start && end)
+  }),
+)
 
-  afterEach(() => {
+function inTempDir(run: (dir: string) => void) {
+  const dir = mkdtempSync(join(tmpdir(), "shieldcn-inject-test-"))
+  try {
+    run(dir)
+  } finally {
     rmSync(dir, { recursive: true, force: true })
-  })
+  }
+}
 
-  it("returns null when no README variant exists", () => {
-    expect(findReadme(dir)).toBeNull()
-  })
+propTest(
+  "findReadme finds a README in any supported casing, and only a README",
+  property(gen.option(gen.constantFrom("README.md", "readme.md", "Readme.md", "README.MD")), (name) => {
+    inTempDir((dir) => {
+      writeFileSync(join(dir, "CHANGELOG.md"), "# Changes\n")
+      if (name) writeFileSync(join(dir, name), "# Hi\n")
+      const found = findReadme(dir)
+      if (name) expect(readFileSync(found!, "utf-8")).toBe("# Hi\n")
+      else expect(found).toBeNull()
+    })
+  }),
+)
 
-  it("finds README.md when present", () => {
-    writeFileSync(join(dir, "README.md"), "# Hi\n")
-    expect(findReadme(dir)).toBe(join(dir, "README.md"))
-  })
-
-  it("finds a lowercase readme.md variant too", () => {
-    writeFileSync(join(dir, "readme.md"), "# Hi\n")
-    expect(findReadme(dir)).toBe(join(dir, "readme.md"))
-  })
-
-  it("injectIntoFile reads, injects, and writes back to disk", () => {
-    const path = join(dir, "README.md")
-    writeFileSync(path, "# My Project\n\nDescription.\n")
-    injectIntoFile(path, "![badge](x.svg)")
-    const updated = readFileSync(path, "utf-8")
-    expect(updated).toContain(INJECT_START)
-    expect(updated).toContain("![badge](x.svg)")
-    expect(updated).toContain("Description.")
-  })
-
-  it("injectIntoFile run twice replaces rather than duplicating the block", () => {
-    const path = join(dir, "README.md")
-    writeFileSync(path, "# My Project\n\nDescription.\n")
-    injectIntoFile(path, "![badge-v1](x.svg)")
-    injectIntoFile(path, "![badge-v2](x.svg)")
-    const updated = readFileSync(path, "utf-8")
-    expect(updated).not.toContain("badge-v1")
-    expect(updated).toContain("badge-v2")
-    expect(updated.split(INJECT_START)).toHaveLength(2) // exactly one marker pair
-  })
-})
+propTest(
+  "injectIntoFile leaves on disk what injectBadges returns",
+  property(lines, gen.array(badges, { minLength: 1, maxLength: 3 }), (body, runs) => {
+    inTempDir((dir) => {
+      const path = join(dir, "README.md")
+      const readme = body.join("\n")
+      writeFileSync(path, readme)
+      for (const content of runs) injectIntoFile(path, content)
+      expect(readFileSync(path, "utf-8")).toBe(runs.reduce(injectBadges, readme))
+    })
+  }),
+)

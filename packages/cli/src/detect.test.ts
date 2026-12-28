@@ -2,124 +2,111 @@
  * shieldcn CLI
  * src/detect.test
  *
- * `parseGithubUrl` gates every remote-inspect call — if it accepts the
- * wrong owner/repo (e.g. from a URL with an extra path segment or a
- * non-GitHub host) the CLI silently inspects/reports on the wrong repo.
- * `extractShieldsIoUrls` feeds the "existing badges found" migration
- * prompt. `inspectLocal`/`inspectRemote` (fs- and network-heavy) are left
- * for a follow-up — this covers the pure parsing surface, the highest
- * blast-radius-per-line part of this file.
+ * `parseGithubUrl` decides which repository the CLI inspects, and
+ * `extractShieldsIoUrls` feeds the migration prompt.
  */
 
-import { describe, it, expect } from "vitest"
-import { parseGithubUrl, extractShieldsIoUrls } from "./detect.js"
+import { expect } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { extractShieldsIoUrls, parseGithubUrl } from "./detect.js"
 
-describe("parseGithubUrl", () => {
-  it("returns an error for an empty/whitespace-only input", () => {
-    expect(parseGithubUrl("")).toEqual({ error: "URL is required" })
-    expect(parseGithubUrl("   ")).toEqual({ error: "URL is required" })
-  })
+const nameChar = gen.constantFrom(..."abcXYZ019-_")
+const owner = gen.stringOf(nameChar, { minLength: 1, maxLength: 8 })
+const repo = gen
+  .tuple(owner, gen.constantFrom("", ".js", ".github"))
+  .map(([name, suffix]) => name + suffix)
 
-  it("parses a bare owner/repo shorthand", () => {
-    expect(parseGithubUrl("facebook/react")).toEqual({
-      owner: "facebook",
-      repo: "react",
-      url: "https://github.com/facebook/react",
-    })
-  })
+const WAYS_TO_WRITE_A_REPO = {
+  shorthand: (o: string, r: string) => `${o}/${r}`,
+  "shorthand.git": (o: string, r: string) => `${o}/${r}.git`,
+  https: (o: string, r: string) => `https://github.com/${o}/${r}`,
+  http: (o: string, r: string) => `http://github.com/${o}/${r}`,
+  "no scheme": (o: string, r: string) => `github.com/${o}/${r}`,
+  "uppercase host": (o: string, r: string) => `https://GitHub.com/${o}/${r}`,
+  "trailing slash": (o: string, r: string) => `https://github.com/${o}/${r}/`,
+  "https .git": (o: string, r: string) => `https://github.com/${o}/${r}.git`,
+  "deep link": (o: string, r: string) => `https://github.com/${o}/${r}/tree/main/src`,
+  query: (o: string, r: string) => `https://github.com/${o}/${r}?tab=readme#top`,
+}
 
-  it("strips a trailing .git from the shorthand form", () => {
-    expect(parseGithubUrl("facebook/react.git")).toEqual({
-      owner: "facebook",
-      repo: "react",
-      url: "https://github.com/facebook/react",
-    })
-  })
+propTest(
+  "parseGithubUrl finds the same repository however it is written",
+  property(
+    owner,
+    repo,
+    gen.constantFrom(...Object.entries(WAYS_TO_WRITE_A_REPO)),
+    gen.constantFrom("", " ", "\n"),
+    (o, r, [, write], padding) => {
+      expect(parseGithubUrl(padding + write(o, r) + padding)).toEqual({
+        owner: o,
+        repo: r,
+        url: `https://github.com/${o}/${r}`,
+      })
+    },
+  )
+    .example(["facebook", "react", ["shorthand", WAYS_TO_WRITE_A_REPO["shorthand"]], ""])
+    .example(["vercel", "next.js", ["https .git", WAYS_TO_WRITE_A_REPO["https .git"]], ""]),
+)
 
-  it("parses a full https://github.com URL", () => {
-    expect(parseGithubUrl("https://github.com/facebook/react")).toEqual({
-      owner: "facebook",
-      repo: "react",
-      url: "https://github.com/facebook/react",
-    })
-  })
+propTest(
+  "parseGithubUrl rejects every host that isn't github.com",
+  property(
+    gen.constantFrom("gitlab.com", "github.com.evil.dev", "notgithub.com", "raw.github.com", "github.co"),
+    owner,
+    repo,
+    (host, o, r) => {
+      expect(parseGithubUrl(`https://${host}/${o}/${r}`)).toEqual({
+        error: "URL must be a github.com repository",
+      })
+    },
+  ),
+)
 
-  it("parses a bare github.com host with no scheme", () => {
-    expect(parseGithubUrl("github.com/facebook/react")).toEqual({
-      owner: "facebook",
-      repo: "react",
-      url: "https://github.com/facebook/react",
-    })
-  })
-
-  it("ignores extra path segments beyond owner/repo (e.g. /tree/main)", () => {
-    expect(parseGithubUrl("https://github.com/facebook/react/tree/main")).toEqual({
-      owner: "facebook",
-      repo: "react",
-      url: "https://github.com/facebook/react",
-    })
-  })
-
-  it("strips a trailing .git and trailing slash from a full URL", () => {
-    expect(parseGithubUrl("https://github.com/facebook/react.git")).toEqual({
-      owner: "facebook",
-      repo: "react",
-      url: "https://github.com/facebook/react",
-    })
-    expect(parseGithubUrl("https://github.com/facebook/react/")).toEqual({
-      owner: "facebook",
-      repo: "react",
-      url: "https://github.com/facebook/react",
-    })
-  })
-
-  it("rejects a non-github.com host", () => {
-    expect(parseGithubUrl("https://gitlab.com/facebook/react")).toEqual({
-      error: "URL must be a github.com repository",
-    })
-  })
-
-  it("rejects a github.com URL with fewer than 2 path segments", () => {
-    expect(parseGithubUrl("https://github.com/facebook")).toEqual({
+propTest(
+  "parseGithubUrl rejects a github.com URL without a repository",
+  property(owner, gen.constantFrom("", "/"), (o, slash) => {
+    expect(parseGithubUrl(`https://github.com/${o}${slash}`)).toEqual({
       error: "Could not parse owner/repo from URL",
     })
-  })
+  }),
+)
 
-  it("rejects garbage that isn't owner/repo shorthand and isn't a valid URL", () => {
-    // No slash → doesn't match the shorthand regex; "not a url" also isn't a
-    // parseable URL even with the https:// prefix this function adds.
-    const result = parseGithubUrl("not a url")
-    expect(result).toHaveProperty("error")
-  })
-})
+propTest(
+  "parseGithubUrl asks for a URL when the input is blank",
+  property(gen.stringOf(gen.constantFrom(" ", "\t", "\n"), { maxLength: 5 }), (blank) => {
+    expect(parseGithubUrl(blank)).toEqual({ error: "URL is required" })
+  }),
+)
 
-describe("extractShieldsIoUrls", () => {
-  it("finds every distinct shields.io URL in a README blob", () => {
-    const readme = `
-      # Title
-      ![npm](https://img.shields.io/npm/v/react)
-      ![stars](https://img.shields.io/github/stars/facebook/react)
-    `
-    expect(extractShieldsIoUrls(readme)).toEqual([
-      "https://img.shields.io/npm/v/react",
-      "https://img.shields.io/github/stars/facebook/react",
-    ])
-  })
+propTest(
+  "parseGithubUrl answers any input with a repository or an error, never a throw",
+  property(gen.string({ maxLength: 40, charset: "unicode" }), (input) => {
+    const result = parseGithubUrl(input)
+    if ("error" in result) expect(result.error).not.toBe("")
+    else expect(result.url).toBe(`https://github.com/${result.owner}/${result.repo}`)
+  }).example(["not a url"]),
+)
 
-  it("deduplicates repeated URLs", () => {
-    const readme = "a https://img.shields.io/npm/v/react b https://img.shields.io/npm/v/react"
-    expect(extractShieldsIoUrls(readme)).toEqual(["https://img.shields.io/npm/v/react"])
-  })
+const shieldsUrl = gen
+  .tuple(gen.constantFrom("npm/v", "github/stars/a", "badge"), owner, gen.constantFrom("", "?style=flat"))
+  .map(([path, name, query]) => `https://img.shields.io/${path}/${name}${query}`)
 
-  it("returns an empty array when there are none", () => {
-    expect(extractShieldsIoUrls("no badges here")).toEqual([])
-  })
+const WAYS_TO_EMBED: ((url: string) => string)[] = [
+  (url) => `![b](${url})`,
+  (url) => `<img src="${url}">`,
+  (url) => `<img src='${url}'>`,
+  (url) => `plain ${url} text`,
+  (url) => `<${url}>`,
+]
 
-  it("doesn't capture a trailing markdown/HTML delimiter into the URL", () => {
-    const readme = '![b](https://img.shields.io/npm/v/react) <img src="https://img.shields.io/github/stars/a/b">'
-    expect(extractShieldsIoUrls(readme)).toEqual([
-      "https://img.shields.io/npm/v/react",
-      "https://img.shields.io/github/stars/a/b",
-    ])
-  })
-})
+propTest(
+  "extractShieldsIoUrls returns each embedded URL once, in order, without delimiters",
+  property(
+    gen.array(gen.tuple(shieldsUrl, gen.constantFrom(...WAYS_TO_EMBED)), { maxLength: 6 }),
+    (embeds) => {
+      const readme = ["# Title", "[docs](https://example.com/x)", ...embeds.map(([url, embed]) => embed(url))].join("\n")
+      expect(extractShieldsIoUrls(readme)).toEqual([...new Set(embeds.map(([url]) => url))])
+    },
+  ),
+)

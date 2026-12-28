@@ -177,7 +177,7 @@ function angleToCoords(angle: number): { x1: number; y1: number; x2: number; y2:
 
 /** Resolve accent + glow tint from the shadcn theme name. */
 function resolveAccentTint(theme: string | null | undefined, mode: HeaderMode): { accent: string; glow: string } {
-  if (theme && theme in themes && !NEUTRAL_THEMES.has(theme)) {
+  if (theme && Object.hasOwn(themes, theme) && !NEUTRAL_THEMES.has(theme)) {
     const c = themes[theme as ThemeName].border
     return { accent: c, glow: c }
   }

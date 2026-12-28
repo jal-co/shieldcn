@@ -63,13 +63,17 @@ const backoff = new Map<string, BackoffState>()
 /** Max backoff: 5 minutes */
 const MAX_BACKOFF_MS = 5 * 60 * 1000
 
+/** How long after a window ends a new failure still counts as the same outage. */
+const BACKOFF_MEMORY_MS = MAX_BACKOFF_MS
+
 /**
  * Backoff state used to live only in a per-instance Map, so under N
  * concurrent serverless instances the effective upstream request rate was
  * N× the intended budget — a 429 recorded on one instance did nothing to
  * protect the others, and each independently re-alerted on what was really
  * one outage. When Redis is configured, state is mirrored there (keyed with
- * a TTL matching the backoff window, so it self-expires) and consulted
+ * a TTL that outlives the window, so the next failure knows how many came
+ * before it, and self-expires) and consulted
  * whenever the local in-memory copy doesn't already show an active window —
  * that only happens on a cache-miss request (already about to hit the
  * network) or the first failure on a fresh instance, so this doesn't add
@@ -79,14 +83,14 @@ function backoffRedisKey(provider: string): string {
   return `shieldcn:backoff:${provider}`
 }
 
-async function getRemoteBackoff(provider: string): Promise<BackoffState | null> {
+/** The shared state, `null` when there is none, `undefined` when Redis can't say. */
+async function getRemoteBackoff(provider: string): Promise<BackoffState | null | undefined> {
   const r = getRedis()
-  if (!r) return null
+  if (!r) return undefined
   try {
-    const state = await r.get<BackoffState>(backoffRedisKey(provider))
-    return state && Date.now() < state.until ? state : null
+    return await r.get<BackoffState>(backoffRedisKey(provider))
   } catch {
-    return null
+    return undefined
   }
 }
 
@@ -94,7 +98,7 @@ async function setRemoteBackoff(provider: string, state: BackoffState): Promise<
   const r = getRedis()
   if (!r) return
   try {
-    const ttlSeconds = Math.max(1, Math.ceil((state.until - Date.now()) / 1000))
+    const ttlSeconds = Math.max(1, Math.ceil((state.until + BACKOFF_MEMORY_MS - Date.now()) / 1000))
     await r.set(backoffRedisKey(provider), state, { ex: ttlSeconds })
   } catch {
     // Best effort — the local in-memory copy still protects this instance.
@@ -129,13 +133,10 @@ async function clearRemoteBackoff(provider: string): Promise<void> {
  */
 export async function isBackedOff(provider: string): Promise<boolean> {
   const state = backoff.get(provider)
-  if (state) {
-    if (Date.now() < state.until) return true
-    backoff.delete(provider)
-  }
+  if (state && Date.now() < state.until) return true
 
   const remote = await getRemoteBackoff(provider)
-  if (remote) {
+  if (remote && Date.now() < remote.until) {
     backoff.set(provider, remote) // hydrate the local copy
     return true
   }
@@ -164,7 +165,9 @@ export async function recordBackoff(provider: string, status?: number): Promise<
   if (!state || Date.now() >= state.until) {
     // No active local window — check whether another instance already
     // started this cycle before deciding whether this is a "new" one.
-    state = (await getRemoteBackoff(provider)) ?? undefined
+    const remote = await getRemoteBackoff(provider)
+    if (remote !== undefined) state = remote ?? undefined
+    if (state && Date.now() >= state.until + BACKOFF_MEMORY_MS) state = undefined
   }
 
   const newCycle = !state || Date.now() >= state.until

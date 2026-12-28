@@ -2,49 +2,39 @@
  * shieldcn
  * provider-fetch.test
  *
- * Regression lock for item P7: str()/num() replace unchecked `as string`/
- * `as number` casts on parsed upstream JSON, so a schema shift (a field
- * turning into an object/null/NaN) surfaces as a missing value instead of
- * a "[object Object]" badge or a cast that silently lies to the type
- * checker.
+ * Upstream JSON can change shape at any time. A field that isn't the expected
+ * type has to read as missing, never as "[object Object]" or "NaN".
  */
 
-import { describe, it, expect } from "vitest"
-import { str, num } from "./provider-fetch"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { expect } from "vitest"
+import { isRateLimitResponse, num, str } from "./provider-fetch"
 
-describe("str", () => {
-  it("passes a string through unchanged", () => {
-    expect(str("MIT")).toBe("MIT")
-    expect(str("")).toBe("")
-  })
+const text = gen.string({ maxLength: 20, charset: "unicode" })
+const finite = gen.oneOf(gen.int({ min: -1e9, max: 1e9 }), gen.int({ min: -1e6, max: 1e6 }).map((n) => n / 7))
+const neither = gen.oneOf<unknown>([
+  gen.constantFrom<unknown>(null, undefined, true, false, NaN, Infinity, -Infinity),
+  gen.array(text, { maxLength: 3 }),
+  gen.record({ count: finite, name: text }),
+])
 
-  it("returns undefined for non-string JSON values", () => {
-    expect(str(42)).toBeUndefined()
-    expect(str(null)).toBeUndefined()
-    expect(str(undefined)).toBeUndefined()
-    expect(str({ spdx_id: "MIT" })).toBeUndefined()
-    expect(str(["MIT"])).toBeUndefined()
-    expect(str(true)).toBeUndefined()
-  })
-})
+propTest("str and num keep their own type and drop everything else", property(text, finite, neither, (s, n, other) => {
+  expect([str(s), num(s)]).toEqual([s, undefined])
+  expect([str(n), num(n)]).toEqual([undefined, n])
+  expect([str(other), num(other)]).toEqual([undefined, undefined])
+}))
 
-describe("num", () => {
-  it("passes a finite number through unchanged", () => {
-    expect(num(0)).toBe(0)
-    expect(num(-5)).toBe(-5)
-    expect(num(1234.5)).toBe(1234.5)
-  })
-
-  it("returns undefined for non-number JSON values", () => {
-    expect(num("42")).toBeUndefined()
-    expect(num(null)).toBeUndefined()
-    expect(num(undefined)).toBeUndefined()
-    expect(num({ count: 5 })).toBeUndefined()
-  })
-
-  it("returns undefined for non-finite numbers (NaN, Infinity)", () => {
-    expect(num(NaN)).toBeUndefined()
-    expect(num(Infinity)).toBeUndefined()
-    expect(num(-Infinity)).toBeUndefined()
-  })
-})
+propTest("a 403 is a rate limit only when GitHub says so", property(
+  gen.constantFrom(200, 401, 403, 404, 429, 500),
+  gen.option(gen.int({ min: 0, max: 3 }), { nil: null }),
+  gen.bool(),
+  (status, remaining, retryAfter) => {
+    const headers = new Headers()
+    if (remaining !== null) headers.set("x-ratelimit-remaining", String(remaining))
+    if (retryAfter) headers.set("retry-after", "30")
+    expect(isRateLimitResponse(new Response(null, { status, headers }))).toBe(
+      status === 429 || (status === 403 && (remaining === 0 || retryAfter)),
+    )
+  },
+))

@@ -1,24 +1,22 @@
 /**
  * shieldcn
- * src/badges/simple-icons.test
+ * badges/simple-icons.test
  *
- * Icon resolution is deterministic but not cheap for react-icons/Lucide
- * slugs (dynamic import + renderToStaticMarkup + several regex passes per
- * lookup) — this was on the hot path of every badge with a non-default logo
- * with no memoization. These lock in that getSimpleIcon() now caches
- * resolved results (including negative "not found" ones) so repeated
- * requests for the same slug don't re-run resolution.
+ * Icons are looked up for every badge with a logo, and a React icon has to be
+ * rendered to get its path. Each is rendered once, whatever order they come in.
  */
 
-import { describe, it, expect, vi } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { expect, vi } from "vitest"
 
-const renderSpy = vi.fn()
+const rendered = vi.hoisted(() => vi.fn())
 vi.mock("react-dom/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-dom/server")>()
   return {
     ...actual,
     renderToStaticMarkup: (...args: Parameters<typeof actual.renderToStaticMarkup>) => {
-      renderSpy()
+      rendered()
       return actual.renderToStaticMarkup(...args)
     },
   }
@@ -26,63 +24,33 @@ vi.mock("react-dom/server", async (importOriginal) => {
 
 import { getSimpleIcon } from "./simple-icons"
 
-describe("getSimpleIcon caching", () => {
-  it("resolves a SimpleIcons slug", async () => {
-    const result = await getSimpleIcon("react")
-    expect(result?.icon.path).toBeTruthy()
-    expect(result?.defaultColor).toMatch(/^[0-9A-Fa-f]{6}$/)
-  })
+const RENDERED = ["ri:FaReact", "ri:FaVuejs", "ri:MdHome", "lu:Check", "lu:Star"]
+const BUNDLED = ["react", "github", "npm", "blood"]
+const MISSING = ["ri:NotARealComponentXyz", "lu:NotARealIconXyz", "definitely-not-a-real-icon"]
 
-  it("resolves the Blood logo with its brand color", async () => {
-    const result = await getSimpleIcon("blood")
-    expect(result?.icon.viewBox).toBe("0 0 452 452")
-    expect(result?.icon.isStroke).toBeFalsy()
-    expect(result?.defaultColor).toBe("DC1F3A")
-  })
+/** The path each slug has had since the file started: the cache outlives a run. */
+const paths = new Map<string, string | null>()
 
-  it("only renders a react-icons slug once across repeated lookups (cache hit on the 2nd+ call)", async () => {
-    renderSpy.mockClear()
-    const slug = "ri:FaReact"
+propTest("an icon is rendered once and never mixed up with another", property(
+  gen.array(gen.constantFrom(...RENDERED, ...BUNDLED, ...MISSING), { minLength: 1, maxLength: 8 }),
+  async (slugs) => {
+    for (const slug of slugs) {
+      rendered.mockClear()
+      const icon = await getSimpleIcon(slug)
+      const path = icon ? icon.icon.path || JSON.stringify(icon.icon) : null
 
-    const first = await getSimpleIcon(slug)
-    expect(renderSpy).toHaveBeenCalledTimes(1)
+      expect(path === null, `${slug} exists`).toBe(MISSING.includes(slug))
+      if (BUNDLED.includes(slug)) expect(icon!.defaultColor).toMatch(/^[0-9A-Fa-f]{6}$/)
+      expect(rendered).toHaveBeenCalledTimes(RENDERED.includes(slug) && !paths.has(slug) ? 1 : 0)
+      if (paths.has(slug)) expect(path).toBe(paths.get(slug))
+      else if (path) expect([...paths.values()]).not.toContain(path)
+      paths.set(slug, path)
+    }
+  },
+))
 
-    const second = await getSimpleIcon(slug)
-    const third = await getSimpleIcon(slug)
-    expect(renderSpy).toHaveBeenCalledTimes(1) // still 1 — not re-rendered
-
-    expect(second).toEqual(first)
-    expect(third).toEqual(first)
-  })
-
-  it("caches a Lucide-shorthand slug the same way", async () => {
-    renderSpy.mockClear()
-    await getSimpleIcon("lu:Check")
-    await getSimpleIcon("lu:Check")
-    expect(renderSpy).toHaveBeenCalledTimes(1)
-  })
-
-  it("caches negative results too — a bad react-icons slug isn't re-resolved on the 2nd call", async () => {
-    renderSpy.mockClear()
-    const first = await getSimpleIcon("ri:NotARealComponentXyz")
-    const second = await getSimpleIcon("ri:NotARealComponentXyz")
-    expect(first).toBeNull()
-    expect(second).toBeNull()
-    // A nonexistent component name fails before reaching renderToStaticMarkup
-    // on the first call too, but the key assertion is the SAME call count on
-    // both — proving the second call didn't re-run resolution at all.
-    const callsAfterFirst = renderSpy.mock.calls.length
-    expect(renderSpy.mock.calls.length).toBe(callsAfterFirst)
-  })
-
-  it("does not confuse two different slugs' cache entries", async () => {
-    const react = await getSimpleIcon("ri:FaReact")
-    const vue = await getSimpleIcon("ri:FaVuejs")
-    expect(react?.icon.path).not.toEqual(vue?.icon.path)
-  })
-
-  it("returns null for a slug that resolves to nothing, without throwing", async () => {
-    const result = await getSimpleIcon("definitely-not-a-real-icon-slug-xyz")
-    expect(result).toBeNull()
-  })
-})
+propTest("the Blood logo has its brand color", property(gen.constant("blood"), async (slug) => {
+  const found = await getSimpleIcon(slug)
+  expect(found).toMatchObject({ icon: { viewBox: "0 0 452 452" }, defaultColor: "DC1F3A" })
+  expect(found?.icon.isStroke).toBeFalsy()
+}))

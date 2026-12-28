@@ -47,6 +47,7 @@
     "yaml": "^2.9.0"
   },
   "devDependencies": {
+    "@anomaly/tear": "^0.4.0",
     "@types/node": "^26",
     "tsup": "^8.5.0",
     "typescript": "^6",

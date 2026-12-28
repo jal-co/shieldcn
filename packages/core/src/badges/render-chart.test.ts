@@ -1,112 +1,54 @@
 /**
  * shieldcn
- * src/badges/render-chart.test
+ * badges/render-chart.test
+ *
+ * A chart has to be a valid image for whatever data it gets: one point, equal
+ * values, no dates, a log scale over zero.
  */
 
-import { describe, it, expect } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { expect } from "vitest"
+import { escapeXml, hex, mode, typedWord, validSvg } from "../test-route"
 import { renderChart, resolveAccent, type ChartPoint } from "./render-chart"
+import { themes } from "./themes"
 
-function synth(n: number): ChartPoint[] {
-  const pts: ChartPoint[] = []
-  let value = 0
-  const start = new Date("2022-01-01").getTime()
-  for (let i = 0; i < n; i++) {
-    value += 100 + i * 7
-    pts.push({ date: new Date(start + i * 86400000 * 30).toISOString(), value })
-  }
-  return pts
-}
+const value = gen.oneOf(gen.int({ min: 0, max: 1_000_000 }), gen.int({ min: -50, max: 50 }), gen.constantFrom(0, 0.5, 1e12))
+const DAY = 86_400_000
+const points = gen.tuple(gen.array(value, { maxLength: 30 }), gen.bool()).map(([values, dated]): ChartPoint[] =>
+  values.map((v, i) => (dated ? { value: v, date: new Date(1.6e12 + i * 30 * DAY).toISOString() } : { value: v })),
+)
+const size = gen.tuple(gen.int({ min: 200, max: 2000 }), gen.int({ min: 120, max: 1200 }))
+const ticks = gen.option(gen.int({ min: 2, max: 10 }), { nil: undefined })
+const bound = gen.option(value, { nil: undefined })
 
-describe("renderChart", () => {
-  it("produces a valid SVG in both modes", () => {
-    const pts = synth(30)
-    for (const mode of ["dark", "light"] as const) {
-      const svg = renderChart({
-        title: "vercel/next.js",
-        subtitle: "12k stars",
-        series: [{ label: "next.js", points: pts, color: resolveAccent("blue", null) }],
-        width: 800,
-        height: 400,
-        mode,
-        area: true,
-      })
-      expect(svg.startsWith("<svg")).toBe(true)
-      expect(svg.includes("</svg>")).toBe(true)
-      expect(svg).toContain("linearGradient")
-      expect(svg).toContain("vercel/next.js")
-      // no NaN leaked into coordinates
-      expect(svg).not.toContain("NaN")
-    }
-  })
-
-  it("handles a single point gracefully (degenerate domain)", () => {
-    const svg = renderChart({
-      title: "a/b",
-      series: [{ label: "b", points: [{ date: new Date().toISOString(), value: 1 }], color: "#3b82f6" }],
-      width: 600,
-      height: 300,
-      mode: "dark",
-      area: true,
-    })
-    expect(svg).not.toContain("NaN")
-    expect(svg.includes("</svg>")).toBe(true)
-  })
-
-  it("escapes title text", () => {
-    const svg = renderChart({
-      title: "<script>&\"",
-      series: [],
-      width: 400,
-      height: 200,
-      mode: "dark",
-      area: false,
-    })
-    expect(svg).not.toContain("<script>")
-    expect(svg).toContain("&lt;script&gt;")
-  })
-
-  it("renders an index axis when points have no dates", () => {
-    const svg = renderChart({
-      title: "inline",
-      series: [{ label: "v", points: [10, 25, 40, 30, 60].map((value) => ({ value })), color: "#3b82f6" }],
-      width: 600,
-      height: 300,
-      mode: "dark",
-      area: true,
-    })
-    expect(svg).not.toContain("NaN")
-    expect(svg.includes("</svg>")).toBe(true)
-    // index axis labels start at 1
-    expect(svg).toContain(">1<")
-  })
-
-  it("supports log scale and custom y-domain / tick counts", () => {
-    const pts = [1, 10, 100, 1000, 10000].map((value, i) => ({
-      date: new Date(2022, 0, 1 + i).toISOString(),
-      value,
+propTest("any data draws a valid chart at the size asked for", property(
+  gen.array(points, { maxLength: 3 }), size, mode, gen.bool(), gen.bool(), ticks, bound, bound,
+  (all, [width, height], m, area, log, tickCount, yMin, yMax) => {
+    const svg = validSvg(renderChart({
+      title: "a/b", width, height, mode: m, area, yScale: log ? "log" : "linear", xTicks: tickCount, yTicks: tickCount, yMin, yMax,
+      series: all.map((p, i) => ({ label: `s${i}`, points: p, color: "#3b82f6" })),
     }))
-    const svg = renderChart({
-      title: "log",
-      series: [{ label: "v", points: pts, color: "#3b82f6" }],
-      width: 700,
-      height: 350,
-      mode: "dark",
-      area: true,
-      yScale: "log",
-      yMin: 1,
-      yMax: 10000,
-      yTicks: 5,
-      xTicks: 6,
-    })
-    expect(svg).not.toContain("NaN")
-    expect(svg.includes("</svg>")).toBe(true)
-    // 6 x-ticks + 6 y-tick labels (yTicks=5 → 6 labels) => many <text> nodes
-    expect((svg.match(/<text /g) || []).length).toBeGreaterThanOrEqual(12)
-  })
+    expect(svg).toContain(`width="${width}"`)
+    expect(svg).toContain(`height="${height}"`)
+  },
+))
 
-  it("resolveAccent honors color > theme > default", () => {
-    expect(resolveAccent("blue", "ff0000")).toBe("#ff0000")
-    expect(resolveAccent("blue", null)).toMatch(/^#/)
-    expect(resolveAccent(null, null)).toBe("#3b82f6")
-  })
-})
+propTest("titles and labels are text, never markup", property(typedWord, typedWord, typedWord, (title, subtitle, label) => {
+  const series = [label, `${label}2`].map((l) => ({ label: l, points: [{ value: 1 }, { value: 2 }], color: "#3b82f6" }))
+  const svg = validSvg(renderChart({ title, subtitle, series, width: 800, height: 400, mode: "dark", area: true }))
+  for (const text of [title, subtitle, label]) expect(svg).toContain(escapeXml(text))
+}).example(["<script>&\"", "x", "y"]))
+
+propTest("more ticks mean more axis labels", property(gen.int({ min: 2, max: 10 }), gen.int({ min: 2, max: 12 }), (yTicks, xTicks) => {
+  const pts = Array.from({ length: 30 }, (_, i) => ({ value: i * 100, date: new Date(1.6e12 + i * 30 * DAY).toISOString() }))
+  const svg = renderChart({ title: "t", series: [{ label: "v", points: pts, color: "#3b82f6" }], width: 1200, height: 600, mode: "dark", area: true, yTicks, xTicks, yMin: 0, yMax: 3000 })
+  expect(svg.match(/<text /g)!.length).toBeGreaterThanOrEqual(yTicks + xTicks)
+}))
+
+propTest("an accent is the color, else the theme, else blue", property(gen.constantFrom(...Object.keys(themes)), hex, (theme, color) => {
+  expect(resolveAccent(theme, color)).toBe(`#${color}`)
+  expect(resolveAccent(theme, null)).toMatch(/^#[0-9a-f]{6}$/)
+  expect(resolveAccent(theme, "nope")).toBe(resolveAccent(theme, null))
+  expect(resolveAccent(null, null)).toBe("#3b82f6")
+}))

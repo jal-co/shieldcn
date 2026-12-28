@@ -1,60 +1,41 @@
 /**
  * shieldcn
- * lib/badges/twemoji.test
+ * badges/twemoji.test
  *
- * Covers emoji detection and codepoint resolution (the pure logic). The CDN
- * fetch in resolveTwemojiSvg is not exercised here.
+ * An emoji logo has to resolve to the file name Twemoji gives its artwork.
  */
 
-import { describe, expect, it } from "vitest"
+import { gen, property } from "@anomaly/tear/pbt"
+import { propTest } from "@anomaly/tear/pbt/vitest"
+import { expect } from "vitest"
 import { isTwemojiLogo, twemojiCodepoint } from "./twemoji"
 
-describe("isTwemojiLogo", () => {
-  it("detects the explicit twemoji: prefix", () => {
-    expect(isTwemojiLogo("twemoji:🚀")).toBe(true)
-    expect(isTwemojiLogo("twemoji:1f680")).toBe(true)
-  })
+const face = gen.oneOf(gen.int({ min: 0x1f600, max: 0x1f64f }), gen.int({ min: 0x1f680, max: 0x1f6c5 }), gen.constantFrom(0x2764, 0x2615))
+const letter = gen.int({ min: 0x1f1e6, max: 0x1f1ff })
+const ZWJ = 0x200d
+const emoji = gen.oneOf<number[]>([
+  face.map((c) => [c]),
+  gen.tuple(letter, letter),
+  gen.tuple(face, face).map(([a, b]) => [a, ZWJ, b]),
+  gen.tuple(face, face).map(([a, b]) => [a, 0xfe0f, ZWJ, b]), // inside a joined emoji the selector counts
+])
+const idOf = (points: number[]) => points.map((p) => p.toString(16)).join("-")
 
-  it("auto-detects a bare emoji char", () => {
-    expect(isTwemojiLogo("🚀")).toBe(true)
-    expect(isTwemojiLogo("🇺🇸")).toBe(true)
-    expect(isTwemojiLogo("👨‍💻")).toBe(true)
-  })
+propTest("an emoji, typed or as codepoints, names its artwork", property(emoji, (points) => {
+  const char = String.fromCodePoint(...points)
+  for (const logo of [char, `twemoji:${char}`, `twemoji:${idOf(points)}`, `twemoji:${idOf(points).toUpperCase()}`]) {
+    expect(isTwemojiLogo(logo)).toBe(true)
+    expect(twemojiCodepoint(logo)).toBe(idOf(points))
+  }
+}).example([[0x1f468, ZWJ, 0x1f4bb]]))
 
-  it("does not treat slugs, prefixed icons, or data URIs as emoji", () => {
-    expect(isTwemojiLogo("react")).toBe(false)
-    expect(isTwemojiLogo("ri:FaReact")).toBe(false)
-    expect(isTwemojiLogo("lu:Check")).toBe(false)
-    expect(isTwemojiLogo("data:image/svg+xml;base64,abc")).toBe(false)
-  })
-})
+propTest("the variation selector is dropped from a single emoji", property(face, (point) => {
+  expect(twemojiCodepoint(String.fromCodePoint(point, 0xfe0f))).toBe(idOf([point]))
+}))
 
-describe("twemojiCodepoint", () => {
-  it("converts a simple emoji to its codepoint", () => {
-    expect(twemojiCodepoint("🚀")).toBe("1f680")
-    expect(twemojiCodepoint("twemoji:🚀")).toBe("1f680")
-  })
+const slug = gen.stringOf(gen.constantFrom(..."abcXYZ0123-."), { maxLength: 12 })
 
-  it("passes through a hex codepoint (lowercased)", () => {
-    expect(twemojiCodepoint("twemoji:1F680")).toBe("1f680")
-    expect(twemojiCodepoint("twemoji:1f1fa-1f1f8")).toBe("1f1fa-1f1f8")
-  })
-
-  it("strips the FE0F variation selector when there is no ZWJ", () => {
-    // ❤️ = U+2764 U+FE0F → twemoji asset is "2764"
-    expect(twemojiCodepoint("❤️")).toBe("2764")
-  })
-
-  it("keeps FE0F inside a ZWJ sequence", () => {
-    // 👨‍💻 = man + ZWJ + computer
-    expect(twemojiCodepoint("👨‍💻")).toBe("1f468-200d-1f4bb")
-  })
-
-  it("handles regional-indicator flags (surrogate pairs)", () => {
-    expect(twemojiCodepoint("🇺🇸")).toBe("1f1fa-1f1f8")
-  })
-
-  it("returns null for an empty value", () => {
-    expect(twemojiCodepoint("twemoji:")).toBeNull()
-  })
-})
+propTest("other kinds of logo aren't taken for emoji", property(gen.constantFrom("", "ri:", "lu:", "data:image/svg+xml;base64,"), slug, (prefix, name) => {
+  expect(isTwemojiLogo(prefix + name)).toBe(false)
+  expect(twemojiCodepoint("twemoji:")).toBeNull()
+}))
