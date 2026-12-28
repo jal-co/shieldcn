@@ -691,11 +691,11 @@ function BadgeBrick({ badge, weight }: { badge: ShowcaseBadge; weight: number })
             <img
               src={adaptUrl(badge.badgePath)}
               alt={badge.title}
-              className="inline-block h-8 max-w-full"
+              className="inline-block h-6 max-w-full"
               loading="lazy"
             />
           ) : (
-            <span className="h-8" />
+            <span className="h-6" />
           )}
         </span>
 
@@ -742,11 +742,11 @@ function GroupBrick({ item, weight }: { item: GroupShowcaseItem; weight: number 
             <img
               src={adaptUrl(item.badgePath)}
               alt={item.title}
-              className="inline-block h-8 max-w-full"
+              className="inline-block h-6 max-w-full"
               loading="lazy"
             />
           ) : (
-            <span className="h-8" />
+            <span className="h-6" />
           )}
         </span>
 

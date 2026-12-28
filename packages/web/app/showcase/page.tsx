@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { unstable_cache } from "next/cache"
 import { SiteShell } from "@/components/site-shell"
 import ShowcaseClient from "./showcase-client"
 import { pageMetadata } from "@/lib/metadata"
@@ -17,7 +18,7 @@ export const metadata: Metadata = pageMetadata({
   path: "/showcase",
 })
 
-export default async function ShowcasePage() {
+async function loadShowcase() {
   const showBrandBadges = await getBoolSetting("showcaseBrandBadges")
 
   // Build a category per brand that has curated showcase badges. Each badge is
@@ -60,6 +61,16 @@ export default async function ShowcasePage() {
     }
     brandCategories = Array.from(byCategory.values())
   }
+
+  return { showBrandBadges, brandCategories }
+}
+
+// The Redis client fetches with `no-store`, which would make this page render on
+// every request. Reading it inside a cached function keeps the page static.
+const getShowcase = unstable_cache(loadShowcase, ["showcase"], { revalidate: 60 })
+
+export default async function ShowcasePage() {
+  const { showBrandBadges, brandCategories } = await getShowcase()
 
   return (
     <SiteShell>

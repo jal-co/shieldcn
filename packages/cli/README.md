@@ -107,7 +107,7 @@ npx shieldcn-cli migrate --write
 | Flag | Description | Default |
 |------|-------------|---------|
 | `--variant` | Badge variant: `default`, `secondary`, `outline`, `ghost`, `destructive`, `branded` | `default` |
-| `--size` | Badge size: `xs`, `sm`, `default`, `lg` | `sm` |
+| `--size` | Badge size: `xs`, `sm`, `md`, `lg` | `xs` |
 | `--theme` | Color theme: `zinc`, `slate`, `blue`, `green`, `rose`, `orange`, `violet`, `purple`, `cyan`, `emerald` | — |
 | `--mode` | Color mode: `dark`, `light` | `dark` |
 | `--format` | Output format: `markdown`, `flat`, `html`, `json` | `markdown` |

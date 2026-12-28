@@ -22,7 +22,7 @@ export interface DimensionSpec {
   label: string
   min: number
   max: number
-  /** Approximate renderer default for size=sm, shown when the value is auto. */
+  /** Approximate renderer default for size=xs, shown when the value is auto. */
   preview: number
 }
 
@@ -36,12 +36,12 @@ export type DimensionKey =
   | "labelGap"
 
 export const DIMENSIONS: DimensionSpec[] = [
-  { key: "height",   label: "Height",     min: 16, max: 56, preview: 28 },
+  { key: "height",   label: "Height",     min: 16, max: 56, preview: 24 },
   { key: "fontSize", label: "Font size",  min: 8,  max: 24, preview: 12 },
-  { key: "padX",     label: "Padding X",  min: 0,  max: 28, preview: 10 },
-  { key: "iconSize", label: "Icon size",  min: 8,  max: 28, preview: 13 },
-  { key: "gap",      label: "Icon gap",   min: 0,  max: 20, preview: 6 },
-  { key: "labelGap", label: "Label gap",  min: 0,  max: 20, preview: 6 },
+  { key: "padX",     label: "Padding X",  min: 0,  max: 28, preview: 8 },
+  { key: "iconSize", label: "Icon size",  min: 8,  max: 28, preview: 12 },
+  { key: "gap",      label: "Icon gap",   min: 0,  max: 20, preview: 4 },
+  { key: "labelGap", label: "Label gap",  min: 0,  max: 20, preview: 4 },
 ]
 
 // ---------------------------------------------------------------------------

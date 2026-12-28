@@ -23,6 +23,22 @@ describe("createBadgeHandlers", () => {
     expect(res.headers.get("content-type")).toContain("image/svg+xml")
   })
 
+  it.each([
+    ["", 24],
+    ["?size=xs", 24],
+    ["?size=sm", 32],
+    ["?size=md", 36],
+    ["?size=default", 24],
+    ["?size=nope", 24],
+    ["?size=lg", 40],
+  ])("renders badges and groups with %j at %ipx", async (query, height) => {
+    const { GET } = createBadgeHandlers()
+    for (const slug of [["badge", "a-b-blue.svg"], ["group", "badge", "a-b-blue+badge", "c-d-red.svg"]]) {
+      const res = await GET(new Request(`https://x.dev/${slug.join("/")}${query}`), ctx(slug))
+      expect(await res.text()).toMatch(new RegExp(`^<svg[^>]* height="${height}"`))
+    }
+  })
+
   it("enriches badge_rendered with subject and request origin", async () => {
     const onTrack = vi.fn()
     const { GET } = createBadgeHandlers({ onTrack })

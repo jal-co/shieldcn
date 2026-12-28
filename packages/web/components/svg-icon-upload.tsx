@@ -12,7 +12,6 @@
 "use client"
 
 import { useCallback, useRef, useState } from "react"
-import { optimize } from "svgo/browser"
 import { FileUp, Trash2, Image as ImageIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -84,6 +83,9 @@ function minifySvg(svg: string): string {
   return s.trim()
 }
 
+/** SVGO is about 155KB gzipped, so it loads only when someone opens the upload. */
+const loadSvgo = () => import("svgo/browser")
+
 /**
  * Convert raw SVG string to a compact data URI.
  *
@@ -92,9 +94,10 @@ function minifySvg(svg: string): string {
  * double quotes to single quotes. This is ~50-70% smaller than base64
  * for typical icon SVGs.
  */
-function svgToDataUri(svg: string): string {
+async function svgToDataUri(svg: string): Promise<string> {
   let minified: string
   try {
+    const { optimize } = await loadSvgo()
     const result = optimize(minifySvg(svg), {
       multipass: true,
       plugins: [
@@ -138,6 +141,8 @@ function isValidSvg(content: string): boolean {
 
 export function SvgIconUpload({ value, onChange, className, allowRaster = false }: SvgIconUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null)
+  /** Counts logo changes, so a slow SVG conversion can't overwrite a newer one. */
+  const latestAction = useRef(0)
   const [dragOver, setDragOver] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [previewName, setPreviewName] = useState<string | null>(null)
@@ -151,6 +156,7 @@ export function SvgIconUpload({ value, onChange, className, allowRaster = false 
 
   const handleFile = useCallback(
     (file: File) => {
+      const action = ++latestAction.current
       setError(null)
       const isSvg = file.type.includes("svg") || file.name.toLowerCase().endsWith(".svg")
       const isRaster = RASTER_TYPES.includes(file.type) || RASTER_EXT.test(file.name)
@@ -166,13 +172,14 @@ export function SvgIconUpload({ value, onChange, className, allowRaster = false 
           return
         }
         const reader = new FileReader()
-        reader.onload = () => {
+        reader.onload = async () => {
           const content = reader.result as string
           if (!isValidSvg(content)) {
             setError("Invalid SVG content")
             return
           }
-          const dataUri = svgToDataUri(content)
+          const dataUri = await svgToDataUri(content)
+          if (action !== latestAction.current) return
           setPreviewName(extractSvgName(content))
           onChange(dataUri)
           setOpen(false)
@@ -205,7 +212,8 @@ export function SvgIconUpload({ value, onChange, className, allowRaster = false 
   )
 
   const handlePaste = useCallback(
-    (text: string) => {
+    async (text: string) => {
+      const action = ++latestAction.current
       setError(null)
       const trimmed = text.trim()
 
@@ -219,7 +227,8 @@ export function SvgIconUpload({ value, onChange, className, allowRaster = false 
 
       // Raw SVG
       if (isValidSvg(trimmed)) {
-        const dataUri = svgToDataUri(trimmed)
+        const dataUri = await svgToDataUri(trimmed)
+        if (action !== latestAction.current) return
         setPreviewName(extractSvgName(trimmed))
         onChange(dataUri)
         setOpen(false)
@@ -245,14 +254,20 @@ export function SvgIconUpload({ value, onChange, className, allowRaster = false 
     [onChange, allowRaster],
   )
 
+  const handleOpenChange = useCallback((next: boolean) => {
+    setOpen(next)
+    if (next) loadSvgo().catch(() => {})
+  }, [])
+
   const handleClear = useCallback(() => {
+    latestAction.current++
     onChange("")
     setPreviewName(null)
     setError(null)
   }, [onChange])
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <Button
           variant="outline"

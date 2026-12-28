@@ -191,7 +191,13 @@ describe("buildGroupUrl", () => {
     const url = buildGroupUrl(block, BASE)!
     const params = new URL(url).searchParams
     expect(params.get("variant")).toBe("outline")
-    expect(params.has("size")).toBe(false) // "sm" is the default
+    expect(params.has("size")).toBe(false) // "xs" is the default
+  })
+
+  it("keeps sm in the URL, since a URL without a size renders at xs", () => {
+    const block = makeGroupBlock()
+    block.size = "sm"
+    expect(new URL(buildGroupUrl(block, BASE)!).searchParams.get("size")).toBe("sm")
   })
 })
 

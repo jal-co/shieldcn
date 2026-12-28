@@ -256,7 +256,7 @@ Append query params as `?key=value&key2=value2`.
 | Param | Values | Default | Notes |
 |---|---|---|---|
 | `variant` | `default`, `secondary`, `outline`, `ghost`, `destructive`, `branded` | `default` | shadcn Button variant |
-| `size` | `xs`, `sm`, `default`, `lg` | `sm` | Badge size |
+| `size` | `xs`, `sm`, `md`, `lg` | `xs` | Badge size |
 | `mode` | `dark`, `light` | `dark` | Explicit color mode |
 | `theme` | `zinc`, `slate`, `blue`, `green`, `rose`, `orange`, `violet`, `purple`, `cyan`, `emerald` | — | Theme accent |
 | `font` | `inter`, `geist`, `geist-mono`, `jetbrains-mono`, `fira-code`, `roboto`, `space-grotesk` | `inter` | Font family |

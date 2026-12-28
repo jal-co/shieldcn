@@ -12,7 +12,7 @@
 
 import satori from "satori"
 import { optimize } from "svgo"
-import type { BadgeConfig } from "./types"
+import { DEFAULT_BADGE_SIZE, type BadgeConfig } from "./types"
 import { sanitizeBadgeText, luminance, rgba } from "./render"
 import {
   darkMode,
@@ -97,7 +97,7 @@ function resolveSegment(
 ): ResolvedSegment {
   const modeColors = config.mode === "light" ? lightMode : darkMode
   const bs = getButtonStyle(config.style ?? "default", modeColors, seg.brandColor)
-  const bz = getButtonSize(config.size ?? "sm")
+  const bz = getButtonSize(config.size ?? DEFAULT_BADGE_SIZE)
   const font = config.font ?? "inter"
   const fontFamily = FONT_CONFIG[font]?.name ?? FONT_CONFIG.inter.name
   const labelOpacity = 0.7

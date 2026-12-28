@@ -119,7 +119,7 @@ export async function POST(req: NextRequest) {
       "| `variant` | `?variant=branded` | `default`, `secondary`, `outline`, `ghost`, `branded` |",
       "| `mode` | `?mode=light` | `dark` or `light` |",
       "| `theme` | `?theme=blue` | 16 color themes |",
-      "| `size` | `?size=default` | `xs`, `sm`, `default`, `lg` |",
+      "| `size` | `?size=md` | `xs`, `sm`, `md`, `lg` |",
       "| `logo` | `?logo=react` | Override icon (2400+ SimpleIcons + 40k React Icons) |",
       "",
       "See the [full docs](https://shieldcn.dev/docs) for all options.",

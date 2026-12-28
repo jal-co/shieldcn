@@ -29,7 +29,7 @@ const VARIANTS: BadgeStyle[] = ["default", "secondary", "outline", "ghost", "des
 const THEMES: (ThemeName | undefined)[] = [undefined, "zinc", "slate", "blue", "green", "rose", "orange", "violet", "purple", "cyan", "emerald"]
 const MODES = ["dark", "light"] as const
 const FONTS: BadgeFont[] = ["inter", "geist", "geist-mono", "jetbrains-mono", "fira-code", "roboto", "space-grotesk"]
-const SIZES: BadgeSize[] = ["xs", "sm", "default", "lg"]
+const SIZES: BadgeSize[] = ["xs", "sm", "md", "lg"]
 
 // ---------------------------------------------------------------------------
 // Color utilities

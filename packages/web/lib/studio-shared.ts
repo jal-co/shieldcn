@@ -30,6 +30,7 @@ import {
   buildContributorsUrl,
   type ContributorsState,
 } from "@/lib/contributors-builder-shared"
+import { DEFAULT_BADGE_SIZE, parseBadgeSize } from "@shieldcn/core/badges/types"
 
 // ---------------------------------------------------------------------------
 // Chart state (the chart sandbox keeps state inline; the Studio needs it as a
@@ -354,9 +355,10 @@ export function normalizeBlocks(blocks: Block[]): Block[] {
     if (block.type === "badges" || block.type === "group") {
       return {
         ...block,
+        ...(block.type === "group" && { size: parseBadgeSize(block.size) }),
         badges: block.badges.map((item) => ({
           ...item,
-          state: { ...BUILDER_DEFAULTS, ...item.state },
+          state: { ...BUILDER_DEFAULTS, ...item.state, size: parseBadgeSize(item.state.size) },
         })),
       }
     }
@@ -383,7 +385,7 @@ export function makeGroupBlock(): GroupBlock {
     align: "left",
     alt: "badge group",
     variant: "secondary",
-    size: "sm",
+    size: DEFAULT_BADGE_SIZE,
     theme: "_none",
     font: "inter",
     mode: "dark",
@@ -413,7 +415,7 @@ export function buildGroupUrl(block: GroupBlock, baseUrl: string, modeOverride?:
 
   const q = new URLSearchParams()
   if (block.variant && block.variant !== "default") q.set("variant", block.variant)
-  if (block.size && block.size !== "sm") q.set("size", block.size)
+  if (block.size && block.size !== DEFAULT_BADGE_SIZE) q.set("size", block.size)
   if (block.theme && block.theme !== "_none") q.set("theme", block.theme)
   if (block.font && block.font !== "inter") q.set("font", block.font)
   if (mode && mode !== "dark") q.set("mode", mode)

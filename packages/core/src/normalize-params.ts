@@ -13,11 +13,13 @@
  * intentionally doesn't attempt one.
  */
 
-/** Default values — if a param matches its default, strip it. */
+/**
+ * Default values — if a param matches its default, strip it. `size` is left out:
+ * a brand can set its own size, and an explicit `size=xs` has to override it.
+ */
 const DEFAULTS: Record<string, string> = {
   variant: "default",
   style: "default",
-  size: "sm",
   mode: "dark",
   font: "inter",
   split: "false",

@@ -17,7 +17,7 @@
 import * as React from "react"
 import satori from "satori"
 import { optimize } from "svgo"
-import type { BadgeConfig } from "./types"
+import { DEFAULT_BADGE_SIZE, type BadgeConfig } from "./types"
 import { animateSvg } from "./animate"
 import {
   darkMode,
@@ -232,7 +232,7 @@ export function clampBadgeDim(key: string, value: number): number {
 function resolve(config: BadgeConfig): ResolvedBadge {
   const mode = config.mode === "light" ? lightMode : darkMode
   const bs = getButtonStyle(config.style, mode, config.brandColor, config.secondaryColor)
-  const bz = getButtonSize(config.size ?? "sm")
+  const bz = getButtonSize(config.size ?? DEFAULT_BADGE_SIZE)
 
   // Dimensions (overridable)
   // Font

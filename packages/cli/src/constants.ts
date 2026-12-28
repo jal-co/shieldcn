@@ -22,7 +22,7 @@ export const VARIANTS = [
 
 export type Variant = (typeof VARIANTS)[number]
 
-export const SIZES = ["xs", "sm", "default", "lg"] as const
+export const SIZES = ["xs", "sm", "md", "lg", "default"] as const
 export type Size = (typeof SIZES)[number]
 
 export const MODES = ["dark", "light"] as const
