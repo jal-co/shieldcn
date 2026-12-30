@@ -535,6 +535,16 @@ export const REGISTRY: BadgeProvider[] = [
     ],
   },
   {
+    provider: "edge",
+    description: "Microsoft Edge Add-ons version, users, and rating.",
+    defaultTopic: "v",
+    topics: [
+      t("v", "Latest version", ["v", "lcgdmfjofmcblocogcabdpfidfbkblcd"]),
+      t("users", "User count", ["users", "lcgdmfjofmcblocogcabdpfidfbkblcd"]),
+      t("rating", "Average rating", ["rating", "lcgdmfjofmcblocogcabdpfidfbkblcd"]),
+    ],
+  },
+  {
     provider: "coveralls",
     description: "Coveralls coverage percentage.",
     freeform: true,
